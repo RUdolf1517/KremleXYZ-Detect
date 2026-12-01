@@ -116,7 +116,7 @@ jobs:
     steps:
       - name: Опубликовать
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       # Проверяем не «джоб зелёный», а что страница действительно отдаётся:
       # Pages обновляется не мгновенно, поэтому с повторами.

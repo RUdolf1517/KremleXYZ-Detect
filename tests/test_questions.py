@@ -66,6 +66,16 @@ class TestCategories:
                 assert 'opts' in q
                 assert 'ans' in q
 
+    def test_answers_are_distributed(self):
+        # Раньше во всех 60 вопросах был "ans": 0 — банк держался только на
+        # серверном перемешивании вариантов. Индексы должны быть разными.
+        from collections import Counter
+
+        answers = [q['ans'] for qs in CATEGORIES.values() for q in qs]
+        counts = Counter(answers)
+        assert set(counts) >= {0, 1, 2, 3}
+        assert max(counts.values()) <= len(answers) * 0.4, counts
+
 
 class TestValidateQuestions:
     def test_valid(self):

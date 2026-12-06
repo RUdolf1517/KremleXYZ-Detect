@@ -195,6 +195,20 @@ class TestSsrfGuard:
                                 get=fake_fetcher(), allow_private=True)
         assert result['size'] == len(PNG)
 
+    @pytest.mark.parametrize('url', [
+        'http://169.254.169.254/latest/meta-data.png',
+        'http://[fe80::1]/x.png',
+        'http://0.0.0.0/x.png',
+    ])
+    def test_metadata_and_link_local_rejected_even_with_allow_private(self, url):
+        # allow_private разрешает 127.0.0.1 и RFC1918 для локальных стендов,
+        # но не должен открывать link-local/metadata endpoint.
+        with pytest.raises(ImageError, match='внутренний'):
+            images._assert_public_url(url, allow_private=True)
+
+    def test_allow_private_still_allows_loopback(self):
+        images._assert_public_url('http://127.0.0.1:8080/x.png', allow_private=True)
+
 
 class TestCacheQuestions:
     def test_counts(self, tmp_path):

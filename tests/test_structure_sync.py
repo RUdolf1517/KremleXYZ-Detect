@@ -29,8 +29,8 @@ def _pyproject_version() -> str:
     return match.group(1)
 
 
-def _react_version() -> str:
-    return json.loads(_read('kremle-react/package.json'))['version']
+def _package_json_version(relative: str) -> str:
+    return json.loads(_read(relative))['version']
 
 
 def _readme_badge_version() -> str:
@@ -64,7 +64,8 @@ def _structure_block() -> str:
 def test_versions_match():
     """Одна версия во всех местах, где она написана руками."""
     places = {
-        'kremle-react/package.json': _react_version(),
+        'kremle-react/package.json': _package_json_version('kremle-react/package.json'),
+        'kremle-widget/package.json': _package_json_version('kremle-widget/package.json'),
         'pyproject.toml': _pyproject_version(),
         'README.md (бейдж)': _readme_badge_version(),
     }
@@ -78,6 +79,17 @@ def test_structure_header_version():
     )
     assert f"__version__ = '{__version__}'" in text, (
         'строка с __version__ в дереве STRUCTURE.md устарела'
+    )
+
+
+def test_security_supported_versions_match_release():
+    """Таблица поддерживаемых версий в SECURITY.md не должна отставать."""
+    text = _read('SECURITY.md')
+    match = re.search(r'^\|\s*Версия\s*\|\s*Поддержка\s*\|\s*$', text, re.M)
+    assert match is not None, 'в SECURITY.md нет таблицы поддерживаемых версий'
+    major_minor = '.'.join(__version__.split('.')[:2])   # 2.14.0 → 2.14
+    assert re.search(rf'^\|\s*{re.escape(major_minor)}\.x\s*\|', text, re.M), (
+        f'SECURITY.md не упоминает поддерживаемую ветку {major_minor}.x'
     )
 
 

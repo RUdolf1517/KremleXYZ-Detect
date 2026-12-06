@@ -14,7 +14,7 @@ pytest tests/ -q && ruff check . && mypy kremle_detect && mkdocs build --strict
 
 # 2. версия во всех четырёх файлах + запись в CHANGELOG.md (раздел новой версии)
 # 3. тег и пуш — дальше всё делает .github/workflows/release.yml
-git tag v2.14.0 && git push origin v2.14.0
+git tag v2.14.1 && git push origin v2.14.1
 ```
 
 Workflow соберёт wheel/sdist, сверит версию с тегом, поставит wheel в чистый venv

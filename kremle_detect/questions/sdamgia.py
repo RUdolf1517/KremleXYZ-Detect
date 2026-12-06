@@ -229,9 +229,10 @@ class _ProblemHTMLParser(HTMLParser):
     """
     Достаёт из страницы задания условие и ответ.
 
-    Структура портала: ``div.prob_maindiv`` → несколько ``div.pbody``
-    (условие, затем решение) и ``div.answer`` с текстом ``Ответ: 0,95``.
-    Условие — первый ``pbody``, поэтому остальные игнорируются.
+    Структура портала: ``div.prob_maindiv`` → условие в ``div.pbody``,
+    решение в ``div.pbody`` с ``id="sol..."`` и ``div.answer`` с текстом
+    ``Ответ: 0,95``. Условие может быть вложено в ``div.nobreak``, поэтому
+    ищем первый ``pbody`` на любой глубине, а решение отсекаем по id.
     """
 
     def __init__(self):
@@ -241,7 +242,6 @@ class _ProblemHTMLParser(HTMLParser):
         self._capture: Optional[str] = None
         self._capture_depth: Optional[int] = None
         self._buf: List[str] = []
-        self._pbody_count = 0
         self.condition = ''
         self.answer = ''
         #: Картинки из условия: у «Решу ЕГЭ» часть заданий без рисунка не решить.
@@ -250,7 +250,9 @@ class _ProblemHTMLParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == 'div':
             self._depth += 1
-            classes = set((dict(attrs).get('class') or '').split())
+            attrs_map = dict(attrs)
+            classes = set((attrs_map.get('class') or '').split())
+            element_id = attrs_map.get('id') or ''
 
             if 'prob_maindiv' in classes:
                 self._main_depth = self._depth
@@ -259,17 +261,15 @@ class _ProblemHTMLParser(HTMLParser):
             if self._main_depth is None:
                 return
 
-            # Интересуют только прямые потомки блока задания
-            if self._depth != self._main_depth + 1:
-                return
-
-            if 'pbody' in classes:
-                self._pbody_count += 1
-                if self._pbody_count == 1 and not self.condition:
+            # Условие — первый div.pbody. Он может быть не прямым потомком:
+            # портал кладёт его в div.nobreak. Решение тоже помечено pbody
+            # (второй class в разметке), но у него id="sol...".
+            if 'pbody' in classes and not element_id.startswith('sol'):
+                if self._capture is None and not self.condition:
                     self._capture = 'condition'
                     self._capture_depth = self._depth
                     self._buf = []
-            elif 'answer' in classes:
+            elif 'answer' in classes and self._depth == self._main_depth + 1:
                 self._capture = 'answer'
                 self._capture_depth = self._depth
                 self._buf = []
@@ -632,7 +632,7 @@ def discover_problem_ids(
 
     # Перебор ближайших id: первая страница, которая не разобралась, ещё не
     # повод останавливаться — в банке бывают «дыры».
-    seed = SEED_PROBLEM_IDS[category]
+    seed = SEED_PROBLEM_IDS[SUBJECTS[category]]
     for offset in range(PROBE_WINDOW):
         if len(ids) >= limit:
             break
@@ -690,7 +690,7 @@ def fetch_questions(
         # потому, что в вариант попались два непригодных задания.
         fallback_seen = set(ids)
         for offset in range(PROBE_WINDOW):
-            pid = str(SEED_PROBLEM_IDS[category] + offset)
+            pid = str(SEED_PROBLEM_IDS[SUBJECTS[category]] + offset)
             if pid in fallback_seen:
                 continue
             fallback_seen.add(pid)

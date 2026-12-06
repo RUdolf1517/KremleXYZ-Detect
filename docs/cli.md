@@ -74,7 +74,7 @@ kremle-detect logs --no-color
 ## Версия
 
 ```bash
-kremle-detect --version      # kremle-detect 2.14.0
+kremle-detect --version      # kremle-detect 2.14.1
 ```
 
 ---

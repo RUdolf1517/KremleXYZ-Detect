@@ -231,7 +231,7 @@ kremle = KremleFlask(
 // GET /kremle/health — здоровый экземпляр
 {
   "status": "ok",
-  "version": "2.14.0",
+  "version": "2.14.1",
   "storage": "redis", "storage_ok": true,
   "reasons": [],
   "questions": {

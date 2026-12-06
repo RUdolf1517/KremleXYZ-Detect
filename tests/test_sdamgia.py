@@ -27,6 +27,21 @@ class TestParseProblemHtml:
         parsed = parse_problem_html(sdamgia_html)
         assert 'Андрей выучил 60 − 3 = 57' not in parsed['condition']
 
+    def test_condition_nested_in_nobreak(self):
+        # Актуальная разметка портала: условие лежит в div.pbody внутри
+        # div.nobreak, а решение — прямой потомок с id="sol...".
+        html = (
+            '<div class="prob_maindiv">'
+            '<div class="nobreak"><div class="pbody" id="body1">Условие задачи</div></div>'
+            '<div class="solution" class="pbody" id="sol1">Решение. Подробно.</div>'
+            '<div class="answer">Ответ: 42</div>'
+            '</div>'
+        )
+        parsed = parse_problem_html(html)
+        assert parsed is not None
+        assert parsed['condition'] == 'Условие задачи'
+        assert 'Решение' not in parsed['condition']
+
     def test_garbage_html(self):
         assert parse_problem_html('<html><body>ничего</body></html>') is None
 
@@ -57,6 +72,19 @@ class TestImages:
 
     def test_no_images(self, sdamgia_html):
         assert parse_problem_html(sdamgia_html)['images'] == []
+
+    def test_condition_images_nested_in_nobreak(self):
+        html = (
+            '<div class="prob_maindiv">'
+            '<div class="nobreak"><div class="pbody" id="body1">'
+            'График <img src="/img/graph.png" alt="график">'
+            '</div></div>'
+            '<div id="sol1" class="pbody">Решение.</div>'
+            '<div class="answer">Ответ: 1</div>'
+            '</div>'
+        )
+        parsed = parse_problem_html(html, base_url='https://x.test')
+        assert [i['url'] for i in parsed['images']] == ['https://x.test/img/graph.png']
 
     def test_task_with_image_skipped_by_default(self, sdamgia_html_with_image):
         parsed = parse_problem_html(sdamgia_html_with_image, base_url='https://x.test')
@@ -241,6 +269,25 @@ class TestFetch:
 
     def test_zero_limit(self):
         assert fetch_questions('math', limit=0, get=lambda url: '') == []
+
+    @pytest.mark.parametrize('category,host', [
+        ('math', 'math-ege.sdamgia.ru'),
+        ('physics', 'phys-ege.sdamgia.ru'),
+        ('russian', 'rus-ege.sdamgia.ru'),
+        ('literature', 'lit-ege.sdamgia.ru'),
+    ])
+    def test_every_category_has_seed_and_base_url(self, category, host, sdamgia_html):
+        # Раньше SEED_PROBLEM_IDS ключевался поддоменами (phys/rus/lit), а
+        # индексировался категориями — KeyError на всём, кроме math.
+        requested = []
+
+        def fake_get(url):
+            requested.append(url)
+            return sdamgia_html
+
+        questions = fetch_questions(category, limit=1, get=fake_get)
+        assert len(questions) == 1
+        assert all(u.startswith(f'https://{host}/') for u in requested)
 
     def test_ids_from_general_api(self, sdamgia_html):
         """id в newapi/general — id варианта, задания берутся со страницы варианта."""

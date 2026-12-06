@@ -268,8 +268,6 @@ def _assert_public_url(url: str, allow_private: bool = False) -> None:
     host = parsed.hostname
     if not host:
         raise ImageError(f'в URL нет хоста: {url!r}')
-    if allow_private:
-        return
 
     port = parsed.port or (443 if parsed.scheme == 'https' else 80)
     try:
@@ -283,8 +281,15 @@ def _assert_public_url(url: str, allow_private: bool = False) -> None:
             ip = ipaddress.ip_address(address)
         except ValueError:  # pragma: no cover - экзотика от резолвера
             continue
-        if (ip.is_private or ip.is_loopback or ip.is_link_local
-                or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+        # link-local (169.254.0.0/16, fe80::/10) — это в том числе
+        # 169.254.169.254, endpoint метаданных облака. Его нельзя разрешать
+        # даже в режиме allow_private: флаг нужен для своих локальных стендов
+        # (127.0.0.1, 10/8), а не для SSRF к metadata-сервису.
+        if (ip.is_link_local or ip.is_multicast or ip.is_unspecified):
+            raise ImageError(
+                f'{host} ведёт на внутренний адрес {ip} — скачивание запрещено'
+            )
+        if not allow_private and (ip.is_private or ip.is_loopback or ip.is_reserved):
             raise ImageError(
                 f'{host} ведёт на внутренний адрес {ip} — скачивание запрещено'
             )

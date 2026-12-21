@@ -344,3 +344,80 @@ class TestImagesCommand:
         with pytest.raises(SystemExit) as exc:
             cli.main()
         assert exc.value.code == 2
+
+
+class TestNumericArgs:
+    def test_out_of_range_numbers_are_usage_errors(self, monkeypatch, capsys, tmp_path):
+        from kremle_detect import images
+        from kremle_detect import questions as questions_pkg
+
+        # Граничные допустимые значения: работают и не падают.
+        calls = []
+
+        def fake_get_questions(**kwargs):
+            calls.append(kwargs)
+            return [{'q': 'Вопрос', 'opts': ['а', 'б'], 'ans': 0, 'category': 'math'}]
+
+        def fake_sync(cats, **kwargs):
+            calls.append(kwargs)
+            return {cat: 0 for cat in cats}
+
+        monkeypatch.setattr(questions_pkg, 'get_questions', fake_get_questions)
+        monkeypatch.setattr(sdamgia, 'sync', fake_sync)
+        run_cli_ok(['questions', '-n', '1'], monkeypatch)
+        run_cli_ok(['questions', 'show', '--source', 'own+sdamgia', '--mixed-ratio', '0'],
+                   monkeypatch)
+        run_cli_ok(['questions', 'show', '--source', 'own+sdamgia', '--mixed-ratio', '1'],
+                   monkeypatch)
+        run_cli_ok(['questions', 'sync', '--limit', '1', '--cache-dir', str(tmp_path)],
+                   monkeypatch)
+        run_cli_ok(['questions', 'images', '--cache-dir', str(tmp_path), '--prune', '0'],
+                   monkeypatch)
+        assert calls[0]['count'] == 1
+        assert calls[1]['mixed_ratio'] == 0.0
+        assert calls[2]['mixed_ratio'] == 1.0
+        assert calls[3]['limit'] == 1
+        assert 'Чистить нечего' in capsys.readouterr().out
+
+        # Неверные значения: код 2, имя параметра и диапазон в сообщении, без traceback,
+        # без сети и без работы с файлами.
+        def forbidden(*args, **kwargs):
+            raise AssertionError('при неверных аргументах сеть и файлы не используются')
+
+        monkeypatch.setattr(questions_pkg, 'get_questions', forbidden)
+        monkeypatch.setattr(sdamgia, 'sync', forbidden)
+        monkeypatch.setattr(sdamgia, 'fetch_questions', forbidden)
+        monkeypatch.setattr(images, 'prune', forbidden)
+        monkeypatch.setattr(images, 'clear', forbidden)
+
+        cases = [
+            (['questions', 'show', '-c', 'math', '--source', 'own', '-n', '-1'],
+             '--count', ['не меньше 1']),
+            (['questions', '-n', '0'], '--count', ['не меньше 1']),
+            (['questions', 'show', '--source', 'own+sdamgia', '--mixed-ratio', '2'],
+             '--mixed-ratio', ['от 0 до 1']),
+            (['questions', 'show', '--mixed-ratio', '-0.1'],
+             '--mixed-ratio', ['от 0 до 1']),
+            (['questions', 'show', '--mixed-ratio', 'nan'],
+             '--mixed-ratio', ['конечное']),
+            (['questions', 'images', '--prune', '-1'],
+             '--prune', ['не меньше 0']),
+            (['questions', 'images', '--prune', 'inf'],
+             '--prune', ['конечное']),
+            (['questions', 'images', '--prune', '1e308'],
+             '--prune', ['слишком велик']),
+            (['questions', 'sync', '--limit', '0'],
+             '--limit', ['не меньше 1']),
+            (['questions', 'sync', '-n', '-5'],
+             '--limit', ['не меньше 1']),
+        ]
+        for argv, flag, expected in cases:
+            monkeypatch.setattr(sys, 'argv', ['kremle-detect'] + argv)
+            with pytest.raises(SystemExit) as exc:
+                cli.main()
+            err = capsys.readouterr().err
+            assert exc.value.code == 2, argv
+            assert flag in err, (argv, err)
+            for fragment in expected:
+                assert fragment in err, (argv, err)
+            assert 'Traceback' not in err, argv

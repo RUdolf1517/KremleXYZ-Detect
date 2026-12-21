@@ -132,6 +132,38 @@ class TestQuestionsHealth:
         assert health['count'] == 1
         assert health['reason'] is None
 
+    def test_auto_count_matches_deduplicated_pool(self, cache_dir):
+        # count — тот же набор, что движок собирает перед ротацией: повторы
+        # (регистр, пробелы, порядок вариантов) схлопнуты, картинки из кеша
+        # отфильтрованы, а свои задания с картинкой идут без фильтра.
+        engine = CaptchaEngine(
+            categories=['math'], questions_source='auto', question_count=50,
+            extra_questions=[
+                dict(CACHED_QUESTION, q='свой вопрос'),
+                dict(IMAGE_QUESTION, q='свой рисунок'),
+            ],
+            challenge_rate_limit=0,
+        )
+
+        # без кеша: встроенный банк и свои задания
+        health = engine.questions_health()
+        assert health['count'] == len(engine.create_challenge().questions)
+
+        write_sdamgia_cache(cache_dir, [
+            CACHED_QUESTION,
+            dict(CACHED_QUESTION, q='  СКОЛЬКО БУДЕТ   2 + 2?  '),
+            dict(CACHED_QUESTION, opts=['0', '22', '4', '5'], ans=2),
+            dict(CACHED_QUESTION, q='Сколько будет 3 + 3?', opts=['6', '7', '9', '8']),
+            IMAGE_QUESTION,
+        ])
+
+        health = engine.questions_health()
+        assert health['reason'] is None
+        # информационное поле по кешу не меняется: картинки отфильтрованы,
+        # дубли в нём ещё есть — схлопываются только в count
+        assert health['cached'] == 4
+        assert health['count'] == len(engine.create_challenge().questions) == 4
+
 
 class TestEngineHealth:
     def test_engine_reports_its_own_settings(self, cache_dir):

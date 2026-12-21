@@ -292,6 +292,11 @@ def questions_health(
         ``categories``, ``age_hours``, ``stale``, ``stale_after_hours``,
         ``reason`` (``None``/``no_cache``/``stale_cache``).
 
+        ``count`` — сколько заданий реально попадёт в челлендж: повторы
+        (с учётом регистра, пробелов и перестановки вариантов) схлопнуты,
+        картинки отфильтрованы так же, как у движка. ``own`` и ``cached`` —
+        информационные поля по источникам, без дедупликации.
+
     Пример:
         health = questions_health(['math'], source='own+sdamgia')
         if health['reason'] == 'stale_cache':
@@ -301,9 +306,11 @@ def questions_health(
     cats = [c.lower() for c in (categories or ALL_CATEGORY_NAMES)]
     extra = [dict(q) for q in (extra_questions or [])]
 
-    own = _builtin_pool(cats) + extra
+    builtin = _builtin_pool(cats)
     if not allow_images:
-        own = [q for q in own if not q.get('images')]
+        builtin = [q for q in builtin if not q.get('images')]
+    own_extra = [q for q in extra if allow_images or not q.get('images')]
+    own_count = len(builtin) + len(own_extra)
 
     cached: List[dict] = []
     ages: List[float] = []
@@ -335,21 +342,30 @@ def questions_health(
         # а в sdamgia/own+sdamgia это потеря половины банка.
         reason = 'no_cache'
 
+    # count — тот же набор, что движок собирает перед ротацией и ограничением
+    # размера (CaptchaEngine._create_challenge): задания источника, затем
+    # extra_questions без фильтра по картинкам, затем схлопывание дублей.
+    # Импорт здесь: captcha.py импортирует этот модуль, а дедуп один на оба.
+    from ..captcha import _dedupe_questions
+
     if only_extra:
-        count = len(extra)
-    elif source == 'sdamgia':
-        count = len(cached)
-    elif source == 'auto' and cached:
-        count = len(cached) + sum(1 for q in extra if allow_images or not q.get('images'))
-    elif source == 'own':
-        count = len(own)
+        pool = list(extra)
     else:
-        count = len(own) + len(cached)
+        if source == 'sdamgia':
+            base = list(cached)
+        elif source == 'auto':
+            base = list(cached) or builtin
+        elif source == 'own':
+            base = builtin
+        else:
+            base = builtin + cached
+        pool = base + extra
+    count = len(_dedupe_questions(pool))
 
     return {
         'source': source,
         'count': count,
-        'own': len(extra) if only_extra else len(own),
+        'own': len(extra) if only_extra else own_count,
         'cached': len(cached),
         'categories': cats,
         'age_hours': age_hours,

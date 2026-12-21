@@ -128,6 +128,7 @@ def mix_questions(
     count: Optional[int],
     ratio: float = DEFAULT_MIXED_RATIO,
     rng: Optional[random.Random] = None,
+    shuffle: bool = True,
 ) -> List[dict]:
     """
     Собрать челлендж из двух источников в заданной пропорции.
@@ -135,13 +136,17 @@ def mix_questions(
     Если одного источника не хватает (пуст кеш портала, кончились свои
     вопросы), добор идёт из другого — лучше челлендж целиком, чем половина.
 
+    При ``shuffle=False`` состав и порядок детерминированы: берутся первые
+    задания каждого пула в исходном порядке, без вызовов RNG.
+
     Пример:
         mix_questions(own=мои, portal=портал, count=15, ratio=0.5)
     """
-    rng = rng or random.Random()
     own_pool, portal_pool = list(own_pool), list(portal_pool)
-    rng.shuffle(own_pool)
-    rng.shuffle(portal_pool)
+    if shuffle:
+        rng = rng or random.Random()
+        rng.shuffle(own_pool)
+        rng.shuffle(portal_pool)
     if count is None:
         return _mark_source(own_pool, 'own') + _mark_source(portal_pool, 'sdamgia')
 
@@ -160,7 +165,8 @@ def mix_questions(
 
     mixed = _mark_source(own_pool[:want_own], 'own')
     mixed += _mark_source(portal_pool[:want_portal], 'sdamgia')
-    rng.shuffle(mixed)
+    if shuffle:
+        rng.shuffle(mixed)
     return mixed
 
 
@@ -242,7 +248,7 @@ def get_questions(
         own = _builtin_pool(cats)
         if not allow_images:
             own = [q for q in own if not q.get('images')]
-        return mix_questions(own, cached, count, ratio)
+        return mix_questions(own, cached, count, ratio, shuffle=shuffle)
 
     pool: List[dict] = list(cached) if source != 'own' else []
     if pool:

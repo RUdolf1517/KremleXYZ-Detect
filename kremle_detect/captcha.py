@@ -1046,8 +1046,6 @@ class CaptchaEngine:
                 'ts': time.time(), 'event': 'pass',
                 'ip': ip, 'errors': errors, 'total': total,
             })
-            if self.on_pass:
-                self.on_pass(ip, errors, total)
         else:
             self._track_rate_attempt(ip)
             self._track_fail(ip)
@@ -1058,8 +1056,15 @@ class CaptchaEngine:
                 'ts': time.time(), 'event': 'fail',
                 'ip': ip, 'errors': errors, 'total': total,
             })
-            if self.on_fail:
-                self.on_fail(ip, errors, total)
+
+        # Решение уже принято, токен использован. Сбой внешнего уведомления
+        # не должен мешать интеграции вернуть результат и обновить сессию.
+        callback = self.on_pass if passed else self.on_fail
+        if callback is not None:
+            try:
+                callback(ip, errors, total)
+            except Exception:
+                logger.exception('Ошибка обработчика %s', 'on_pass' if passed else 'on_fail')
 
         return {
             'passed': passed,

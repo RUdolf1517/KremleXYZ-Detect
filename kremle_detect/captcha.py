@@ -56,19 +56,25 @@ ADAPTIVE_STREAK_TTL = 30 * 60
 ADAPTIVE_MAX_LEVEL = 3
 
 
-def _question_key(question: dict) -> str:
-    """
-    Ключ вопроса для дедупликации и ротации — нормализованный текст.
+class NoQuestionsError(ValueError):
+    """Нет заданий, из которых можно собрать капчу."""
 
-    Варианты ответа не годятся: один и тот же вопрос может прийти с другим
-    порядком ``opts`` (и приходит — их перемешивает сервер).
-    """
-    text = question.get('q') or ''
-    return ' '.join(str(text).split()).lower()
+
+def _question_key(question: dict) -> str:
+    """Учитываем разные наборы ответов и рисунки, игнорируя перестановку вариантов."""
+    text = ' '.join(question.get('q', '').split()).lower()
+    if not text:
+        return ''
+    options = sorted(' '.join(opt.split()) for opt in question['opts'])
+    images = [
+        (img.get('remote_url') or img.get('url')) if isinstance(img, dict) else img
+        for img in question.get('images') or []
+    ]
+    return json.dumps([text, options, images], ensure_ascii=False)
 
 
 def _dedupe_questions(questions: List[dict]) -> List[dict]:
-    """Убрать повторы по тексту: отвечать одно и то же дважды бессмысленно."""
+    """Убрать повторы заданий: отвечать одно и то же дважды бессмысленно."""
     seen = set()
     result: List[dict] = []
     for question in questions:
@@ -485,7 +491,7 @@ class CaptchaEngine:
         return f'recentq:{digest}'
 
     def _recent_keys(self) -> set:
-        """Тексты недавно показанных вопросов. Ошибки storage не ломают капчу."""
+        """Ключи недавно показанных вопросов. Ошибки storage не ломают капчу."""
         try:
             data = self.storage.get(self._rotation_key())
         except Exception as exc:  # noqa: BLE001 — хранилище может быть недоступно
@@ -638,7 +644,7 @@ class CaptchaEngine:
         """Тело ``create_challenge`` без трейса: один спан на операцию."""
         if self.only_extra:
             if not self.extra_questions:
-                raise ValueError(
+                raise NoQuestionsError(
                     'only_extra=True но extra_questions пуст — нечего показывать'
                 )
             pool = [dict(q, source_kind=q.get('source_kind', 'own'))
@@ -729,16 +735,13 @@ class CaptchaEngine:
         if not questions:
             # Пустой банк (например, source='sdamgia' без кеша) — это не капча
             # «без вопросов», которую нельзя не пройти, а поломка конфигурации.
-            raise ValueError(
+            raise NoQuestionsError(
                 'Банк вопросов пуст: челлендж собрать не из чего. Проверьте '
                 'categories/source и запустите `kremle-detect questions sync` '
                 '(для source="sdamgia" нужен кеш портала).'
             )
 
-        # Копируем вопросы: get_questions() отдаёт словари из общего кеша, а
-        # ниже мы меняем opts/ans. Мутация in-place портила кеш и гонялась с
-        # другими запросами — два челленджа могли перемешать один и тот же
-        # словарь, и «правильный» ответ разъезжался с показанными вариантами.
+        # Отделяем записи от extra_questions перед перестановкой вариантов.
         questions = [dict(q) for q in questions]
 
         # Перемешиваем варианты ответов на сервере: индекс правильного ответа

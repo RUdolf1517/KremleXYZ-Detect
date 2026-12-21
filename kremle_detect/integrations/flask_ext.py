@@ -23,7 +23,7 @@ from flask import (
 )
 
 from .. import __version__
-from ..captcha import CaptchaEngine
+from ..captcha import CaptchaEngine, NoQuestionsError
 from ..detector import detect_from_request
 from ..images import RESPONSE_HEADERS as IMAGE_RESPONSE_HEADERS, read_image
 from ..ip import client_ip, ip_matches
@@ -35,6 +35,7 @@ from ..session import (
 from ..storage import BaseStorage, MemoryStorage, RedisStorage
 from ..widget import headers as widget_headers, read_bundle
 from ._common import (
+    NO_QUESTIONS_ERROR, NO_QUESTIONS_HTML,
     OPS_UNAUTHORIZED,
     accepts_json,
     blocked_payload,
@@ -379,13 +380,19 @@ class KremleFlask:
                 )
             engine.track_challenge(ip)
 
-            ch = engine.create_challenge(ip=ip)
+            as_json = self.headless or accepts_json(request.headers.get('Accept', ''))
+            try:
+                ch = engine.create_challenge(ip=ip)
+            except NoQuestionsError:
+                if as_json:
+                    return jsonify(error=NO_QUESTIONS_ERROR), 503, cap_headers()
+                return NO_QUESTIONS_HTML, 503, cap_headers()
             session[TOKEN_KEY] = ch.token
             data = ch.to_dict(verify_url=url_for('kremle.verify'),
                               max_errors=ch.max_errors)
 
             # headless/JSON-клиент получает вопросы сразу, без HTML
-            if self.headless or accepts_json(request.headers.get('Accept', '')):
+            if as_json:
                 return jsonify(data), 200, cap_headers()
 
             tpl_path = custom_template or default_tpl_path

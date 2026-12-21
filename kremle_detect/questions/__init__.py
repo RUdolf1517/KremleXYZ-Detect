@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import logging
 import random
+from copy import deepcopy
 from typing import Dict, List, Optional, Sequence
 
 from ..deprecations import warn_deprecated
+from ._validation import validate_questions as validate_questions
 from .literature import QUESTIONS as LITERATURE_QUESTIONS
 from .math import QUESTIONS as MATH_QUESTIONS
 from .physics import QUESTIONS as PHYSICS_QUESTIONS
@@ -61,7 +63,7 @@ def _builtin_pool(cats: Sequence[str]) -> List[dict]:
     pool: List[dict] = []
     for cat in cats:
         for q in CATEGORIES[cat]:
-            entry = dict(q)
+            entry = deepcopy(q)
             entry['category'] = cat
             pool.append(entry)
     return pool
@@ -337,6 +339,8 @@ def questions_health(
         count = len(extra)
     elif source == 'sdamgia':
         count = len(cached)
+    elif source == 'auto' and cached:
+        count = len(cached) + sum(1 for q in extra if allow_images or not q.get('images'))
     elif source == 'own':
         count = len(own)
     else:
@@ -354,28 +358,6 @@ def questions_health(
         'missing_cache': missing,
         'reason': reason,
     }
-
-
-def validate_questions(questions: list) -> None:
-    """
-    Проверяет формат кастомных вопросов. Бросает ValueError при ошибке.
-
-    Каждый вопрос должен быть dict с полями:
-        q   (str)  — текст вопроса
-        opts (list) — минимум 2 варианта ответа
-        ans (int)  — индекс правильного варианта в opts (0-based)
-    """
-    for i, q in enumerate(questions):
-        if not isinstance(q, dict):
-            raise ValueError(f'Вопрос #{i}: ожидается dict, получено {type(q).__name__}')
-        if 'q' not in q or not isinstance(q['q'], str) or not q['q'].strip():
-            raise ValueError(f'Вопрос #{i}: поле "q" должно быть непустой строкой')
-        if 'opts' not in q or not isinstance(q['opts'], list) or len(q['opts']) < 2:
-            raise ValueError(f'Вопрос #{i}: поле "opts" должно быть списком минимум из 2 вариантов')
-        if 'ans' not in q or not isinstance(q['ans'], int) or not (0 <= q['ans'] < len(q['opts'])):
-            raise ValueError(
-                f'Вопрос #{i}: поле "ans" должно быть индексом правильного варианта (0–{len(q["opts"])-1})'
-            )
 
 
 def question_sources(questions: Sequence[dict]) -> List[dict]:

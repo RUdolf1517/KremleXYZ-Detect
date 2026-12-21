@@ -514,3 +514,28 @@ class TestLitestar:
         with TestClient(litestar_app(enable_ops_routes=False)) as client:
             assert client.get('/kremle/health').status_code == 404
             assert client.get('/kremle/challenge').status_code == 200
+
+
+@pytest.mark.parametrize('framework', ['starlette', 'litestar'])
+def test_empty_bank_and_recovery(framework, request, tmp_path, monkeypatch):
+    from kremle_detect.questions import write_cache
+
+    monkeypatch.setenv('KREMLE_CACHE_DIR', str(tmp_path))
+    if framework == 'starlette':
+        from starlette.testclient import TestClient
+    else:
+        from litestar.testing import TestClient
+    app = request.getfixturevalue(framework + '_app')(questions_source='sdamgia')
+    with TestClient(app) as client:
+        path = '/kremle/challenge'
+        response = client.get(path, headers=JSON_HEADERS)
+        assert response.status_code == 503
+        assert response.json() == {'error': 'no_questions'}
+        assert response.headers['Cache-Control'].startswith('no-store')
+        html = client.get(path, headers={'Accept': 'text/html'})
+        assert html.status_code == 503
+        assert 'временно недоступна' in html.text
+        write_cache('math', [{'q': '2 + 2?', 'opts': ['4', '5'], 'ans': 0}])
+        response = client.get(path, headers=JSON_HEADERS)
+        assert response.status_code == 200
+        assert response.json()['questions']

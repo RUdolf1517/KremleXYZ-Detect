@@ -19,7 +19,7 @@ import os
 from typing import Callable, List, Optional, Sequence
 
 from .. import __version__
-from ..captcha import CaptchaEngine
+from ..captcha import CaptchaEngine, NoQuestionsError
 from ..detector import detect
 from ..images import RESPONSE_HEADERS as IMAGE_RESPONSE_HEADERS, read_image
 from ..ip import client_ip, ip_matches
@@ -31,6 +31,7 @@ from ..session import (
 from ..storage import BaseStorage, MemoryStorage, RedisStorage
 from ..widget import headers as widget_headers, read_bundle
 from ._common import (
+    NO_QUESTIONS_ERROR, NO_QUESTIONS_HTML,
     OPS_UNAUTHORIZED,
     accepts_json,
     blocked_payload,
@@ -347,7 +348,14 @@ class KremleFastAPI:
                 )
             await run(engine.track_challenge, ip)
 
-            ch = await run(engine.create_challenge, ip)
+            as_json = headless or accepts_json(request.headers.get('accept', ''))
+            try:
+                ch = await run(engine.create_challenge, ip)
+            except NoQuestionsError:
+                headers = captcha_headers(self.csp_policy)
+                if as_json:
+                    return JSONResponse({'error': NO_QUESTIONS_ERROR}, status_code=503, headers=headers)
+                return HTMLResponse(NO_QUESTIONS_HTML, status_code=503, headers=headers)
             request.session[TOKEN_KEY] = ch.token
 
             # Относительный URL, а не абсолютный: request.url_for() собирает его
@@ -361,7 +369,7 @@ class KremleFastAPI:
             data = ch.to_dict(verify_url=verify_url, max_errors=ch.max_errors)
             no_store = captcha_headers(self.csp_policy)
 
-            if headless or accepts_json(request.headers.get('accept', '')):
+            if as_json:
                 return JSONResponse(data, headers=no_store)
 
             tpl_path = custom_template or os.path.join(template_dir, 'kremle_captcha.html')

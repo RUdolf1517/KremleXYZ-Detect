@@ -24,6 +24,7 @@ KremleXYZ-Detect/
 │   ├── deprecations.py              Устаревшие имена и сроки (DeprecationWarning до 3.0)
 │   ├── questions/                   Банк вопросов
 │   │   ├── __init__.py              get_questions(source=..., allow_images=...)
+│   │   ├── _validation.py           Проверка формата вопросов и вариантов ответа
 │   │   ├── sdamgia.py               Клиент «Решу ЕГЭ»: API, HTML-парсер, кеш, sync
 │   │   ├── math.py                  15 заданий — ЕГЭ математика
 │   │   ├── physics.py               15 заданий — ЕГЭ физика

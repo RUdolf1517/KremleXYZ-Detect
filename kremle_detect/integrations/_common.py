@@ -19,6 +19,14 @@ logger = logging.getLogger('kremle')
 #: Префиксы путей, которые считаем API по умолчанию (если запрос не сказал иначе).
 API_PATH_PREFIXES = ('/api/', '/api', '/v1/', '/v2/', '/graphql')
 
+NO_QUESTIONS_HTML = (
+    '<!doctype html><html lang="ru"><meta charset="utf-8">'
+    '<title>Проверка временно недоступна</title>'
+    '<h1>Проверка временно недоступна</h1>'
+    '<p>Не удалось загрузить вопросы. Попробуйте обновить страницу позже.</p></html>'
+)
+NO_QUESTIONS_ERROR = 'no_questions'
+
 CAPTCHA_ERROR = 'captcha_required'
 BLOCKED_ERROR = 'blocked'
 CHALLENGE_URL = '/kremle/challenge'

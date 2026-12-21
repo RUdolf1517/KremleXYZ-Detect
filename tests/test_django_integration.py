@@ -221,3 +221,24 @@ class TestEngineCache:
         with override_settings(KREMLE_QUESTION_COUNT=7, KREMLE_MAX_ERRORS=2):
             engine = django_ext._get_engine(dj_settings)
             assert engine.question_count == 7
+
+
+@override_settings(KREMLE_QUESTIONS_SOURCE='sdamgia', KREMLE_CATEGORIES=['math'])
+def test_empty_bank_and_recovery(tmp_path, monkeypatch):
+    from kremle_detect.questions import write_cache
+
+    monkeypatch.setenv('KREMLE_CACHE_DIR', str(tmp_path))
+    view = TestViews.patterns()['kremle_challenge']
+    request = make_request('/kremle/challenge/')
+    html = view(request)
+    assert html.status_code == 503
+    assert 'временно недоступна' in html.content.decode()
+    request.META['HTTP_ACCEPT'] = 'application/json'
+    response = view(request)
+    assert response.status_code == 503
+    assert json.loads(response.content) == {'error': 'no_questions'}
+    assert response['Cache-Control'].startswith('no-store')
+    write_cache('math', [{'q': '2 + 2?', 'opts': ['4', '5'], 'ans': 0}])
+    response = view(request)
+    assert response.status_code == 200
+    assert json.loads(response.content)['questions']

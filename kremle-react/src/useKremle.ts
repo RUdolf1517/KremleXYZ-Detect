@@ -21,6 +21,7 @@ function deriveLogoutUrl(verifyUrl: string): string {
  *   const { questions, setAnswer, submit, result } = useKremle()
  */
 export function useKremle({
+  fetchImpl,
   challengeUrl = '/kremle/challenge',
   verifyUrl = '/kremle/verify',
   logoutUrl,
@@ -39,42 +40,70 @@ export function useKremle({
   const [result, setResult] = useState<KremleResult | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const generation = useRef(0)
+  const activeToken = useRef('')
+  const transport = useRef(fetchImpl)
+  useEffect(() => {
+    transport.current = fetchImpl
+  }, [fetchImpl])
+
+  const request = useCallback((url: string, init: RequestInit) => {
+    const send = transport.current ?? globalThis.fetch
+    if (!send) throw new Error('fetch недоступен')
+    return send(url, init)
+  }, [])
+
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
+      generation.current++
+      activeToken.current = ''
     }
   }, [])
 
   const load = useCallback(async () => {
+    const current = ++generation.current
+    activeToken.current = ''
     setLoading(true)
+    setSubmitting(false)
+    setQuestions([])
+    setAnswers({})
+    setSources([])
+    setAttribution('')
+    setMaxErrors(undefined)
+    setExpiresAt(null)
+    setToken('')
     setError(null)
     setResult(null)
     try {
-      const res = await fetch(challengeUrl, {
+      const res = await request(challengeUrl, {
         credentials: 'include',
         headers: { Accept: 'application/json' },
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = (await res.json()) as KremleChallengeData
-      if (!mounted.current) return
-      setQuestions(data.questions ?? [])
+      if (!mounted.current || generation.current !== current) return
+      if (!Array.isArray(data?.questions) || !data.questions.length || !data.token) {
+        throw new Error('Нет доступных вопросов')
+      }
+      activeToken.current = data.token
+      setQuestions(data.questions)
       setSources(data.sources ?? [])
       setAttribution(data.attribution ?? '')
-      setToken(data.token ?? '')
+      setToken(data.token)
       setMaxErrors(typeof data.max_errors === 'number' ? data.max_errors : undefined)
       setExpiresAt(
         typeof data.expires_in === 'number' ? Date.now() + data.expires_in * 1000 : null,
       )
-      setAnswers({})
     } catch (e: unknown) {
-      if (!mounted.current) return
+      if (!mounted.current || generation.current !== current) return
       setError(e instanceof Error ? e.message : 'Failed to load challenge')
     } finally {
-      if (mounted.current) setLoading(false)
+      if (mounted.current && generation.current === current) setLoading(false)
     }
-  }, [challengeUrl])
+  }, [challengeUrl, request])
 
   useEffect(() => {
     void load()
@@ -86,18 +115,20 @@ export function useKremle({
 
   const submit = useCallback(
     async (honeypot: HoneypotValues = {}): Promise<KremleResult | null> => {
+      if (!token || token !== activeToken.current) return null
+      const current = generation.current
       setSubmitting(true)
       setError(null)
       try {
         const fingerprint = (fingerprintFn ?? collectFingerprint)(honeypot)
-        const res = await fetch(verifyUrl, {
+        const res = await request(verifyUrl, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({ token, answers, fingerprint }),
         })
         const data = (await res.json()) as KremleResult
-        if (!mounted.current) return data
+        if (!mounted.current || generation.current !== current) return null
         setResult(data)
 
         if (data.error === 'invalid_token' && autoReloadOnExpired) {
@@ -106,25 +137,27 @@ export function useKremle({
         }
         return data
       } catch (e: unknown) {
-        if (!mounted.current) return null
+        if (!mounted.current || generation.current !== current) return null
         setError(e instanceof Error ? e.message : 'Failed to submit')
         return null
       } finally {
-        if (mounted.current) setSubmitting(false)
+        if (mounted.current && generation.current === current) setSubmitting(false)
       }
     },
-    [token, answers, verifyUrl, autoReloadOnExpired, fingerprintFn, load],
+    [token, answers, verifyUrl, autoReloadOnExpired, fingerprintFn, load, request],
   )
 
   const retry = useCallback(async () => {
+    const current = generation.current
+    activeToken.current = ''
     const url = logoutUrl ?? deriveLogoutUrl(verifyUrl)
     try {
-      await fetch(url, { method: 'POST', credentials: 'include' })
+      await request(url, { method: 'POST', credentials: 'include' })
     } catch {
       // logout недоступен — всё равно пробуем новый челлендж
     }
-    await load()
-  }, [logoutUrl, verifyUrl, load])
+    if (mounted.current && current === generation.current) await load()
+  }, [logoutUrl, verifyUrl, load, request])
 
   const allAnswered =
     questions.length > 0 && questions.every((_, i) => answers[String(i)] !== undefined)

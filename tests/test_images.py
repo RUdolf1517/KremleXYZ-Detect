@@ -103,6 +103,68 @@ class TestReadGuards:
         assert read_image(stored['key'], str(tmp_path)) is None
 
 
+def _write_raw(tmp_path, data, meta_text=None):
+    """Пишет файл картинки и (опционально) текст метаданных прямо на диск."""
+    key = image_key(URL)
+    directory = images.images_dir(str(tmp_path))
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, key), 'wb') as f:
+        f.write(data)
+    if meta_text is not None:
+        with open(os.path.join(directory, f'{key}.json'), 'w', encoding='utf-8') as f:
+            f.write(meta_text)
+    return key
+
+
+class TestCorruptEntries:
+    def test_corrupt_cache_entry_is_not_a_hit(self, tmp_path):
+        cache = str(tmp_path)
+        stored = store_image(URL, PNG, 'image/png', cache)
+        # Файл данных обнулён, метаданные целы: запись не должна считаться попаданием.
+        with open(stored['path'], 'wb'):
+            pass
+
+        assert has_image(URL, cache) is False
+        assert read_image(stored['key'], cache) is None
+        assert localize_image(URL, cache) == {'url': URL}
+
+        calls = []
+        result = download_image(URL, cache, get=fake_fetcher(calls=calls))
+        assert result['cached'] is False
+        assert calls == [URL]
+        assert result['size'] == len(PNG)
+        assert has_image(URL, cache) is True
+        assert read_image(stored['key'], cache)['bytes'] == PNG
+
+    def test_empty_body_with_non_dict_meta_is_not_a_hit(self, tmp_path):
+        cache = str(tmp_path)
+        key = _write_raw(tmp_path, b'', meta_text='[]')
+        assert has_image(URL, cache) is False
+        assert read_image(key, cache) is None
+
+    @pytest.mark.parametrize('meta_text', ['[]', '"строка"', 'null', '42', 'не json', '{}'])
+    def test_unexpected_meta_type_falls_back_to_sniff(self, tmp_path, meta_text):
+        cache = str(tmp_path)
+        key = _write_raw(tmp_path, PNG, meta_text=meta_text)
+        assert has_image(URL, cache) is True
+        entry = read_image(key, cache)
+        assert entry['bytes'] == PNG
+        assert entry['content_type'] == 'image/png'
+        assert entry['url'] == ''
+
+    def test_valid_file_without_meta_is_a_hit_and_localized(self, tmp_path):
+        cache = str(tmp_path)
+        key = _write_raw(tmp_path, PNG)
+        assert has_image(URL, cache) is True
+        assert localize_image(URL, cache) == {
+            'url': local_url(key), 'remote_url': URL,
+        }
+        calls = []
+        result = download_image(URL, cache, get=fake_fetcher(calls=calls))
+        assert result['cached'] is True
+        assert calls == []
+
+
 class TestLocalize:
     def test_cached_url_replaced(self, tmp_path):
         store_image(URL, PNG, 'image/png', str(tmp_path))

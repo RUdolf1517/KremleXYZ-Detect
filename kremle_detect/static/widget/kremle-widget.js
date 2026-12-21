@@ -244,6 +244,8 @@ var KremleWidget = (() => {
     host.innerHTML = "";
     host.appendChild(root);
     let timerId = null;
+    let timerLabel = null;
+    let generation = 0;
     function stopTimer() {
       if (timerId !== null) {
         clearInterval(timerId);
@@ -254,9 +256,16 @@ var KremleWidget = (() => {
       if (state.expiresAt === null) return null;
       return Math.max(0, Math.round((state.expiresAt - Date.now()) / 1e3));
     }
+    function updateTimer() {
+      if (!timerLabel) return;
+      const left = secondsLeft();
+      timerLabel.textContent = `\u043E\u0441\u0442\u0430\u043B\u043E\u0441\u044C ${formatLeft(left)}`;
+      Object.assign(timerLabel.style, left <= 60 ? STYLE.timerWarn : STYLE.timer);
+    }
     function render() {
       if (state.destroyed) return;
       body.innerHTML = "";
+      timerLabel = null;
       if (config.description) {
         body.appendChild(node("p", STYLE.description, config.description));
       }
@@ -265,7 +274,10 @@ var KremleWidget = (() => {
         return;
       }
       if (state.error) {
-        body.appendChild(node("p", STYLE.error, state.error));
+        const error = node("p", STYLE.error, state.error);
+        error.className = "kremle-error";
+        error.setAttribute("role", "alert");
+        body.appendChild(error);
       }
       if (!state.questions.length) {
         if (!state.loading) {
@@ -276,27 +288,30 @@ var KremleWidget = (() => {
         }
         return;
       }
-      const left = secondsLeft();
-      if (config.showTimer && left !== null) {
-        const style = left <= 60 ? STYLE.timerWarn : STYLE.timer;
-        body.appendChild(node("p", style, `\u043E\u0441\u0442\u0430\u043B\u043E\u0441\u044C ${formatLeft(left)}`));
-      }
-      state.questions.forEach((question, index) => {
-        body.appendChild(renderQuestion(question, index));
-      });
-      const submitButton = node("button", STYLE.button, config.submitText);
-      submitButton.type = "button";
-      submitButton.className = "kremle-submit";
-      if (state.submitting) {
-        Object.assign(submitButton.style, STYLE.buttonDisabled);
-        submitButton.disabled = true;
-      }
-      submitButton.addEventListener("click", () => void submit());
-      body.appendChild(submitButton);
-      if (!allAnswered()) {
-        body.appendChild(node("p", STYLE.hint, TEXT.unanswered));
-      }
-      if (state.result) {
+      if (!state.result) {
+        if (config.showTimer && state.expiresAt !== null) {
+          timerLabel = node("p");
+          updateTimer();
+          body.appendChild(timerLabel);
+        }
+        state.questions.forEach((question, index) => {
+          body.appendChild(renderQuestion(question, index));
+        });
+        const submitButton = node("button", STYLE.button, config.submitText);
+        submitButton.type = "button";
+        submitButton.className = "kremle-submit";
+        if (state.submitting) {
+          Object.assign(submitButton.style, STYLE.buttonDisabled);
+          submitButton.disabled = true;
+        }
+        submitButton.addEventListener("click", () => void submit());
+        body.appendChild(submitButton);
+        if (!allAnswered() && state.error !== TEXT.unanswered) {
+          const hint = node("p", STYLE.hint, TEXT.unanswered);
+          hint.className = "kremle-unanswered";
+          body.appendChild(hint);
+        }
+      } else {
         const style = { ...STYLE.result, ...state.result.passed ? STYLE.resultPass : STYLE.resultFail };
         const box = node("div", style, resultMessage(state.result));
         box.className = "kremle-result";
@@ -340,6 +355,7 @@ var KremleWidget = (() => {
         const label = node("label", STYLE.label);
         const input = node("input", STYLE.radio);
         input.type = "radio";
+        input.disabled = state.submitting;
         input.name = `kremle-q${index}`;
         input.value = String(optionIndex);
         input.checked = state.answers[String(index)] === optionIndex;
@@ -348,8 +364,18 @@ var KremleWidget = (() => {
         label.appendChild(text);
         if (input.checked) Object.assign(label.style, STYLE.labelSelected);
         input.addEventListener("change", () => {
+          var _a, _b;
           state.answers[String(index)] = optionIndex;
-          render();
+          block.querySelectorAll("label").forEach((item) => {
+            item.style.color = item === label ? STYLE.labelSelected.color : STYLE.label.color;
+          });
+          if (allAnswered()) {
+            (_a = body.querySelector(".kremle-unanswered")) == null ? void 0 : _a.remove();
+            if (state.error === TEXT.unanswered) {
+              state.error = null;
+              (_b = body.querySelector(".kremle-error")) == null ? void 0 : _b.remove();
+            }
+          }
         });
         block.appendChild(label);
       });
@@ -359,7 +385,14 @@ var KremleWidget = (() => {
       return state.questions.length > 0 && state.questions.every((_, index) => state.answers[String(index)] !== void 0);
     }
     async function load() {
+      if (state.destroyed) return;
+      const current = ++generation;
       stopTimer();
+      state.expiresAt = null;
+      state.token = "";
+      state.questions = [];
+      state.answers = {};
+      state.submitting = false;
       state.loading = true;
       state.error = null;
       state.result = null;
@@ -373,25 +406,26 @@ var KremleWidget = (() => {
           throw new Error(response.status === 429 ? TEXT.rateLimited : `HTTP ${response.status}`);
         }
         const data = await response.json();
-        if (state.destroyed) return;
-        state.questions = Array.isArray(data.questions) ? data.questions : [];
+        if (state.destroyed || current !== generation) return;
+        if (!Array.isArray(data.questions) || !data.questions.length || !data.token) {
+          throw new Error(TEXT.noQuestions);
+        }
+        state.questions = data.questions;
         state.token = data.token || "";
         state.sources = Array.isArray(data.sources) ? data.sources : [];
         state.attribution = data.attribution || "";
         state.maxErrors = typeof data.max_errors === "number" ? data.max_errors : void 0;
         state.expiresAt = typeof data.expires_in === "number" ? Date.now() + data.expires_in * 1e3 : null;
-        state.answers = {};
-        if (!state.questions.length) state.error = TEXT.noQuestions;
       } catch (e) {
-        if (state.destroyed) return;
+        if (state.destroyed || current !== generation) return;
         state.error = e && e.message ? e.message : TEXT.network;
         state.questions = [];
         if (config.onError) config.onError(state.error);
       } finally {
-        if (!state.destroyed) {
+        if (!state.destroyed && current === generation) {
           state.loading = false;
           render();
-          startTimer();
+          if (!state.error) startTimer();
         }
       }
     }
@@ -407,27 +441,36 @@ var KremleWidget = (() => {
         if (left !== null && left <= 0) {
           stopTimer();
           if (config.autoReloadOnExpired) void load();
-          else render();
+          else {
+            state.expiresAt = null;
+            state.result = { error: "invalid_token", passed: false };
+            render();
+          }
           return;
         }
-        render();
+        updateTimer();
       }, 1e3);
     }
     async function submit() {
-      if (state.submitting || !state.questions.length) return;
+      if (state.destroyed || state.loading || state.submitting || state.result || !state.questions.length) return;
       if (!allAnswered()) {
         state.error = TEXT.unanswered;
         render();
         return;
       }
+      const current = generation;
+      stopTimer();
       state.submitting = true;
       state.error = null;
       render();
-      const fingerprint = (config.fingerprint || collectFingerprint)({
-        name: honeypotName.value,
-        email: honeypotEmail.value
-      });
+      let preparing = true;
       try {
+        const fingerprint = await (config.fingerprint || collectFingerprint)({
+          name: honeypotName.value,
+          email: honeypotEmail.value
+        });
+        if (state.destroyed || current !== generation) return null;
+        preparing = false;
         const response = await fetchImpl(config.verifyUrl, {
           method: "POST",
           credentials: "include",
@@ -435,7 +478,11 @@ var KremleWidget = (() => {
           body: JSON.stringify({ token: state.token, answers: state.answers, fingerprint })
         });
         const data = await response.json();
-        if (state.destroyed) return data;
+        if (state.destroyed || current !== generation) return null;
+        if (response.status >= 500 || !data || typeof data.passed !== "boolean" && !data.error) {
+          throw new Error(TEXT.network);
+        }
+        state.expiresAt = null;
         state.result = data;
         if (data.error === "invalid_token" && config.autoReloadOnExpired) {
           state.submitting = false;
@@ -453,14 +500,15 @@ var KremleWidget = (() => {
         }
         return data;
       } catch (e) {
-        if (state.destroyed) return null;
-        state.error = TEXT.network;
+        if (state.destroyed || current !== generation) return null;
+        state.error = preparing ? "\u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0443 \u2014 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0443" : TEXT.network;
         if (config.onError) config.onError(state.error);
         return null;
       } finally {
-        if (!state.destroyed) {
+        if (!state.destroyed && current === generation) {
           state.submitting = false;
           render();
+          if (!state.result) startTimer();
         }
       }
     }

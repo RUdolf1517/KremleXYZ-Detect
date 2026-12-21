@@ -127,21 +127,17 @@ def local_url(key: str, prefix: str = DEFAULT_PREFIX) -> str:
 
 # ── Чтение ──────────────────────────────────────────────────────────────────
 
-def has_image(url_or_key: str, cache_dir: Optional[str] = None) -> bool:
-    """Есть ли картинка в кеше (принимает URL или ключ)."""
-    if not url_or_key:
-        return False
-    return os.path.isfile(_data_path(_key_of(url_or_key), cache_dir))
-
-
-def read_image(key: str, cache_dir: Optional[str] = None) -> Optional[dict]:
+def _load_entry(key: str, cache_dir: Optional[str] = None) -> Optional[dict]:
     """
-    Читает картинку по ключу для отдачи клиенту.
+    Единая проверка пригодности записи кеша: её используют чтение, поиск и загрузка.
+
+    Запись пригодна, только если файл непустой, не больше ``MAX_IMAGE_BYTES``
+    и его тип определяется (из метаданных или по сигнатуре). Пустой или
+    неопознанный файл — не попадание в кеш: иначе локализация отдала бы ссылку,
+    которую сервер не сможет отдать, а загрузка не перекачала бы файл.
 
     Returns:
         ``{'key', 'bytes', 'content_type', 'size', 'url'}`` или None.
-        Ключ проверяется регуляркой — по имени файла из запроса ничего,
-        кроме ``[0-9a-f]{32}``, прочитать нельзя.
     """
     if not KEY_RE.match(key or ''):
         return None
@@ -151,7 +147,7 @@ def read_image(key: str, cache_dir: Optional[str] = None) -> Optional[dict]:
             data = f.read(MAX_IMAGE_BYTES + 1)
     except OSError:
         return None
-    if len(data) > MAX_IMAGE_BYTES:
+    if not data or len(data) > MAX_IMAGE_BYTES:
         return None
 
     meta = _read_meta(key, cache_dir)
@@ -169,6 +165,25 @@ def read_image(key: str, cache_dir: Optional[str] = None) -> Optional[dict]:
         'size': len(data),
         'url': meta.get('url', ''),
     }
+
+
+def has_image(url_or_key: str, cache_dir: Optional[str] = None) -> bool:
+    """Есть ли в кеше пригодная картинка (принимает URL или ключ)."""
+    if not url_or_key:
+        return False
+    return _load_entry(_key_of(url_or_key), cache_dir) is not None
+
+
+def read_image(key: str, cache_dir: Optional[str] = None) -> Optional[dict]:
+    """
+    Читает картинку по ключу для отдачи клиенту.
+
+    Returns:
+        ``{'key', 'bytes', 'content_type', 'size', 'url'}`` или None.
+        Ключ проверяется регуляркой — по имени файла из запроса ничего,
+        кроме ``[0-9a-f]{32}``, прочитать нельзя.
+    """
+    return _load_entry(key, cache_dir)
 
 
 def localize_image(url: str, cache_dir: Optional[str] = None,
@@ -376,10 +391,11 @@ def download_image(url: str, cache_dir: Optional[str] = None,
         ImageError: сеть, формат, размер или запрещённый адрес.
     """
     key = image_key(url)
-    if not force and has_image(key, cache_dir):
+    entry = None if force else _load_entry(key, cache_dir)
+    if entry is not None:
         return {'key': key, 'path': _data_path(key, cache_dir), 'cached': True,
-                'content_type': _normalize_type(_read_meta(key, cache_dir).get('content_type')),
-                'size': os.path.getsize(_data_path(key, cache_dir)), 'url': url}
+                'content_type': entry['content_type'],
+                'size': entry['size'], 'url': url}
 
     if url.startswith('data:'):
         raise ImageError('data-URI уже встроен в условие, скачивать нечего')

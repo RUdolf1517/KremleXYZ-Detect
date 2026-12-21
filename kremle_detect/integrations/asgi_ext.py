@@ -40,6 +40,7 @@ import os
 from typing import (
     TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple,
 )
+from urllib.parse import quote
 
 from .. import __version__
 from ..captcha import CaptchaEngine, NoQuestionsError
@@ -100,6 +101,16 @@ class ASGIRequest:
             key.decode('latin-1').lower(): value.decode('latin-1')
             for key, value in (scope.get('headers') or [])
         }
+
+    @property
+    def return_path(self) -> str:
+        """Локальный URL для возврата после проверки без пересборки параметров."""
+        # Некоторые ASGI-клиенты уже включают query в raw_path.
+        raw = (self.scope.get('raw_path') or b'').partition(b'?')[0]
+        path = raw.decode('ascii') if raw and raw.isascii() else quote(self.path, safe='/')
+        # Адрес возврата всегда начинается с одного слеша.
+        path = '/' + path.lstrip('/').replace('\\', '%5C')
+        return path + '?' + self.query_string if self.query_string else path
 
     @property
     def session(self) -> dict:
@@ -409,12 +420,12 @@ class KremleASGI:
             return text_response('Доступ заблокирован.', 403)
 
         if decision.action == 'challenge':
-            request.session[NEXT_KEY] = request.path
             if self.overlay:
                 # «Поверх страницы»: долг ставим при любом сигнале, а переход
                 # по ссылке пропускаем — окно покажет капчу поверх оболочки.
                 mark_pending(request.session, decision.reason, self.sticky_ttl)
                 if self._is_document(request):
+                    request.session[NEXT_KEY] = request.return_path
                     return None
             elif self.sticky_referrer and detection.referrer:
                 # Referer поисковика приходит только с первым запросом: без
@@ -439,7 +450,7 @@ class KremleASGI:
     def _challenge_response(self, request: ASGIRequest,
                             reason: Optional[str]) -> ASGIResponse:
         """Капча: JSON для API-клиента, редирект для браузера."""
-        request.session[NEXT_KEY] = request.path
+        request.session[NEXT_KEY] = request.return_path
         if self._wants_json(request):
             return json_response(challenge_payload(reason), 403, no_store_headers())
         return redirect_response(PREFIX + '/challenge', 302)

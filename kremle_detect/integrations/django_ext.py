@@ -318,11 +318,15 @@ class KremleDjangoMiddleware:
     @staticmethod
     def _challenge(request, redirect, JsonResponse, settings, reason):
         """Показать капчу: JSON для API-клиента, редирект для браузера."""
+        from django.urls import reverse
+
         request.session[NEXT_KEY] = request.get_full_path()
+        url = reverse('kremle_challenge')
         if _wants_json(request, settings):
-            return JsonResponse(challenge_payload(reason), status=403,
-                                headers=no_store_headers())
-        return redirect('/kremle/challenge/')
+            payload = challenge_payload(reason)
+            payload['challenge_url'] = url
+            return JsonResponse(payload, status=403, headers=no_store_headers())
+        return redirect(url)
 
     @staticmethod
     def _plain_blocked():
@@ -457,7 +461,7 @@ def kremle_urls():
             'expires_in': remaining_seconds(state),
             'pending': bool(pending),
             'reason': pending,
-            'challenge_url': '/kremle/challenge/' if pending else None,
+            'challenge_url': reverse('kremle_challenge') if pending else None,
             'overlay': overlay,
         })
         for name, value in _captcha_headers(settings).items():

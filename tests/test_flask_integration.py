@@ -219,8 +219,8 @@ class TestVerifyFlow:
             '/kremle/verify', data='not json',
             headers={'Content-Type': 'application/json'},
         )
-        assert r.status_code == 200
-        assert r.get_json()['passed'] is False
+        assert r.status_code == 400
+        assert r.get_json() == {'error': 'invalid_json'}
 
     def test_token_reuse_rejected(self):
         app, kremle = make_app(max_errors=0)

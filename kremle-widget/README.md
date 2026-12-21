@@ -50,6 +50,12 @@ widget.getState()  // состояние
 widget.destroy()   // убрать со страницы
 ```
 
+После итогового ответа виджет останавливает таймер и игнорирует повторные
+вызовы `submit()`. Для новой попытки вызовите `retry()`. При сетевом сбое
+или ошибке подготовки данных ответы сохраняются для повторной отправки.
+Если загрузка нового задания после истечения срока не удалась, виджет
+ждёт нажатия кнопки повтора.
+
 Автомонтирование по `data-`атрибутам:
 
 ```html
@@ -84,7 +90,7 @@ overlay.destroy()    // убрать из DOM
 
 ```bash
 npm ci
-npm test          # 34 теста: протокол, рендер, фингерпринт, окно поверх страницы
+npm test          # протокол, рендер, восстановление после ошибок, окно поверх страницы
 npm run build     # dist/kremle-widget.{js,min.js,mjs}
 node scripts/check-dist.mjs   # IIFE-сборка действительно проходит капчу
 ```
@@ -94,7 +100,13 @@ node scripts/check-dist.mjs   # IIFE-сборка действительно п�
 ```bash
 npm run build && cp dist/kremle-widget.js dist/kremle-widget.min.js \
   dist/kremle-widget.mjs ../kremle_detect/static/widget/
+cp dist/kremle-widget.min.js ../docs/assets/
 ```
+
+Для проверки клавиатуры на собранном виджете и HTML-странице установите
+Python-пакет `playwright` и Chromium (`python -m playwright install chromium`).
+Запустите `python scripts/check-keyboard.py`. Путь к уже установленному Chromium
+можно передать через `CHROMIUM_PATH`.
 
 CI сверяет копию с исходниками: если бандл в репозитории отстал — сборка падает.
 

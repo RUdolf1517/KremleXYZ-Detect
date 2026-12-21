@@ -414,9 +414,11 @@ class KremleFlask:
 
         @bp.route('/verify', methods=['POST'])
         def verify():
-            data = request.get_json(force=True, silent=True) or {}
+            # force=True сохраняет поддержку JSON без Content-Type. До разбора
+            # объекта нельзя подставлять токен сессии и расходовать попытку.
+            data = request.get_json(force=True, silent=True)
             if not isinstance(data, dict):
-                data = {}
+                return jsonify(error='invalid_json'), 400, cap_headers()
             token = data.get('token') or session.get(TOKEN_KEY, '')
             answers = data.get('answers', {})
             fingerprint = data.get('fingerprint')

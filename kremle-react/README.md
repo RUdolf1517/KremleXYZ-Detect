@@ -109,12 +109,17 @@ export function App() {
 ```
 
 Пропсы: `statusUrl`, `checkOnMount`, `open` (управляемый режим), `reloadOnPass`,
-`fetchImpl`, `onSolved` плюс всё, что принимает `<KremleChallenge>`.
+`fetchImpl`, `onSolved` и параметры формы, кроме `redirectOnPass`. Окно
+игнорирует `redirect` сервера и по умолчанию перезагружает текущую страницу.
+С `reloadOnPass={false}` оно закрывается без навигации. При ошибке загрузки
+или пустом списке вопросов кнопка повтора вызывает `reload()` без logout.
 
 ## props
 
 | Prop | Тип | По умолчанию | Описание |
 |---|---|---|---|
+| `fetchImpl` | `typeof fetch` | `globalThis.fetch` | все запросы, включая статус и повтор |
+| `redirectOnPass` | `boolean` | `true` | переход по `redirect` в отдельном `KremleChallenge` |
 | `challengeUrl` | `string` | `/kremle/challenge` | откуда брать вопросы |
 | `verifyUrl` | `string` | `/kremle/verify` | куда отправлять ответы |
 | `logoutUrl` | `string` | выводится из `verifyUrl` | сброс «капча пройдена» |

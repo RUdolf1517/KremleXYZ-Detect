@@ -539,3 +539,30 @@ def test_empty_bank_and_recovery(framework, request, tmp_path, monkeypatch):
         response = client.get(path, headers=JSON_HEADERS)
         assert response.status_code == 200
         assert response.json()['questions']
+
+
+@pytest.mark.parametrize('framework', ['starlette', 'litestar'])
+@pytest.mark.parametrize('suffix,sticky', [
+    ('', False),
+    ('?q=a%2Fb&tag=one&tag=two&empty=&s=a+b%20c', False),
+    ('?tag=1&q=%D0%AF&tag=2', True),
+])
+def test_verify_preserves_return_url(framework, suffix, sticky, request):
+    if framework == 'starlette':
+        from starlette.testclient import TestClient
+    else:
+        from litestar.testing import TestClient
+    app = request.getfixturevalue(framework + '_app')()
+    with TestClient(app) as client:
+        headers = {'User-Agent': NORMAL_UA if sticky else YANDEX_UA, **JSON_HEADERS}
+        if sticky:
+            first = client.get('/?initial=yes', headers={**headers, 'Referer': 'https://yandex.ru/search?q=x'})
+            assert first.status_code == 403
+        target = '/' + suffix
+        assert client.get(target, headers=headers).status_code == 403
+        token = client.get('/kremle/challenge', headers=headers).json()['token']
+        stored = app.state.kremle.engine.get_challenge(token)
+        answers = {str(i): q['ans'] for i, q in enumerate(stored.questions)}
+        response = client.post('/kremle/verify', headers=headers, json={'token': token, 'answers': answers})
+        assert response.json()['passed'] is True
+        assert response.json()['redirect'] == target

@@ -55,6 +55,8 @@ export interface KremleChallengeData {
 }
 
 export interface UseKremleOptions {
+  /** Транспорт для загрузки, проверки и сброса сессии. */
+  fetchImpl?: typeof fetch
   /** URL для получения challenge (вопросов). Default: '/kremle/challenge' */
   challengeUrl?: string
   /** URL для отправки ответов. Default: '/kremle/verify' */
@@ -94,6 +96,8 @@ export interface UseKremleReturn {
 }
 
 export interface KremleChallengeProps extends UseKremleOptions {
+  /** Перейти по redirect из успешного ответа. По умолчанию true. */
+  redirectOnPass?: boolean
   /** Вызывается при успешном прохождении */
   onPass?: (result: KremleResult) => void
   /** Вызывается при провале */

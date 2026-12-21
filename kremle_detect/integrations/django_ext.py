@@ -63,7 +63,7 @@ import os
 from typing import Callable
 
 from .. import __version__
-from ..captcha import CaptchaEngine
+from ..captcha import CaptchaEngine, NoQuestionsError
 from ..detector import detect_from_request
 from ..ip import client_ip, ip_matches
 from ..metrics import health_payload
@@ -74,6 +74,7 @@ from ..session import (
 from ..storage import MemoryStorage, RedisStorage
 from ..widget import headers as widget_headers, read_bundle
 from ._common import (
+    NO_QUESTIONS_ERROR, NO_QUESTIONS_HTML,
     OPS_UNAUTHORIZED,
     accepts_json, blocked_payload, challenge_payload, no_store_headers, wants_json,
     captcha_headers,
@@ -353,13 +354,20 @@ def kremle_urls():
                                 headers={'Retry-After': str(engine.rate_window)})
         engine.track_challenge(ip)
 
-        ch = engine.create_challenge(ip=ip)
+        as_json = _wants_json(request, settings) or accepts_json(request.META.get('HTTP_ACCEPT', ''))
+        try:
+            ch = engine.create_challenge(ip=ip)
+        except NoQuestionsError:
+            headers = _captcha_headers(settings)
+            if as_json:
+                return JsonResponse({'error': NO_QUESTIONS_ERROR}, status=503, headers=headers)
+            return HttpResponse(NO_QUESTIONS_HTML, status=503, headers=headers)
         request.session[TOKEN_KEY] = ch.token
 
         data = ch.to_dict(verify_url=reverse('kremle_verify'),
                           max_errors=ch.max_errors)
 
-        if _wants_json(request, settings) or accepts_json(request.META.get('HTTP_ACCEPT', '')):
+        if as_json:
             response = JsonResponse(data)
             for name, value in _captcha_headers(settings).items():
                 response[name] = value

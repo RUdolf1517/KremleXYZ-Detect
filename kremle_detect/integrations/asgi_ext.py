@@ -42,7 +42,7 @@ from typing import (
 )
 
 from .. import __version__
-from ..captcha import CaptchaEngine
+from ..captcha import CaptchaEngine, NoQuestionsError
 from ..detector import detect
 from ..images import RESPONSE_HEADERS as IMAGE_RESPONSE_HEADERS, read_image
 from ..ip import client_ip, ip_matches
@@ -54,6 +54,7 @@ from ..session import (
 from ..storage import BaseStorage, MemoryStorage, RedisStorage
 from ..widget import headers as widget_headers, read_bundle
 from ._common import (
+    NO_QUESTIONS_ERROR, NO_QUESTIONS_HTML,
     OPS_UNAUTHORIZED,
     accepts_json,
     blocked_payload,
@@ -469,12 +470,19 @@ class KremleASGI:
             )
         await self._run(engine.track_challenge, ip)
 
-        ch = await self._run(engine.create_challenge, ip)
+        as_json = self.headless or accepts_json(request.headers.get('accept', ''))
+        try:
+            ch = await self._run(engine.create_challenge, ip)
+        except NoQuestionsError:
+            headers = captcha_headers(self.csp_policy)
+            if as_json:
+                return json_response({'error': NO_QUESTIONS_ERROR}, 503, headers)
+            return ASGIResponse(NO_QUESTIONS_HTML, 503, headers, 'text/html; charset=utf-8')
         request.session[TOKEN_KEY] = ch.token
         data = ch.to_dict(verify_url=PREFIX + '/verify', max_errors=ch.max_errors)
         headers = captcha_headers(self.csp_policy)
 
-        if self.headless or accepts_json(request.headers.get('accept', '')):
+        if as_json:
             return json_response(data, headers=headers)
 
         template_path = self.custom_template or os.path.join(TEMPLATE_DIR, 'kremle_captcha.html')

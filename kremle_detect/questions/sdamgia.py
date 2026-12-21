@@ -28,6 +28,7 @@ import logging
 import os
 import re
 import time
+from copy import deepcopy
 from html.parser import HTMLParser
 from typing import Callable, Dict, Iterable, List, Optional, Sequence
 from urllib.error import HTTPError, URLError
@@ -88,7 +89,7 @@ def cache_path(category: str, cache_dir: Optional[str] = None) -> str:
     return os.path.join(cache_dir or default_cache_dir(), f'sdamgia-{category}.json')
 
 
-#: Разобранный кеш по пути: ``путь → ((mtime_ns, size), data)``.
+#: Путь → ((mtime_ns, size), (исходный документ, пригодные задания)).
 #: Кеш читается на каждый челлендж, а разбор 200 КиБ JSON — это ~1 мс, то есть
 #: половина стоимости выдачи капчи. Запоминаем результат, пока файл не изменился.
 _CACHE_MEMO: Dict[str, tuple] = {}
@@ -109,20 +110,6 @@ def clear_cache_memo() -> None:
     _CACHE_MEMO.clear()
 
 
-def _copy_cache(data: dict) -> dict:
-    """
-    Неглубокая копия: верхний уровень и список вопросов.
-
-    Вызывающий код перемешивает и фильтрует список вопросов — это не должно
-    протекать в общий кеш.
-    """
-    result = dict(data)
-    questions = result.get('questions')
-    if isinstance(questions, list):
-        result['questions'] = list(questions)
-    return result
-
-
 def read_cache(category: str, cache_dir: Optional[str] = None) -> Optional[dict]:
     """
     Читает кеш. Возвращает ``{'questions': [...], 'fetched_at': ts}`` или None.
@@ -135,6 +122,12 @@ def read_cache(category: str, cache_dir: Optional[str] = None) -> Optional[dict]
         if data:
             questions = data['questions']
     """
+    entry = _read_bank(category, cache_dir)
+    return deepcopy(entry[0]) if entry else None
+
+
+def _read_bank(category: str, cache_dir: Optional[str]) -> Optional[tuple]:
+    """Храним исходный документ и проверенную выборку. Внешним клиентам отдаём копии."""
     path = cache_path(category, cache_dir)
     signature = _stat_signature(path)
     if signature is None:
@@ -143,7 +136,7 @@ def read_cache(category: str, cache_dir: Optional[str] = None) -> Optional[dict]
 
     memo = _CACHE_MEMO.get(path)
     if memo is not None and memo[0] == signature:
-        return _copy_cache(memo[1])
+        return memo[1]
 
     try:
         with open(path, encoding='utf-8') as f:
@@ -157,8 +150,31 @@ def read_cache(category: str, cache_dir: Optional[str] = None) -> Optional[dict]
 
     if len(_CACHE_MEMO) >= _CACHE_MEMO_MAX:
         _CACHE_MEMO.clear()
-    _CACHE_MEMO[path] = (signature, data)
-    return _copy_cache(data)
+    from ._validation import validate_question
+
+    valid = []
+    for index, question in enumerate(data['questions']):
+        try:
+            validate_question(question, index)
+            images = question.get('images') or []
+            if not isinstance(images, list):
+                raise ValueError(f'Вопрос #{index}: поле "images" должно быть списком')
+            for image in images:
+                url = image.get('url') if isinstance(image, dict) else image
+                if not isinstance(url, str) or not url.strip():
+                    raise ValueError(f'Вопрос #{index}: отсутствует адрес рисунка')
+            source = question.get('source')
+            if isinstance(source, dict) and any(
+                not isinstance(source.get(field, ''), str) for field in ('name', 'url', 'author')
+            ):
+                raise ValueError(f'Вопрос #{index}: неверный формат поля "source"')
+        except ValueError as exc:
+            logger.warning('Кеш %s, запись пропущена: %s', category, exc)
+            continue
+        valid.append(question)
+    bank = (data, valid)
+    _CACHE_MEMO[path] = (signature, bank)
+    return bank
 
 
 def write_cache(category: str, questions: Sequence[dict], cache_dir: Optional[str] = None) -> str:
@@ -186,10 +202,10 @@ def cache_age(category: str, cache_dir: Optional[str] = None) -> Optional[float]
 
     Если кеш уже читали в этом процессе, файл повторно не разбирается.
     """
-    data = read_cache(category, cache_dir)
-    if not data:
+    bank = _read_bank(category, cache_dir)
+    if not bank:
         return None
-    fetched = data.get('fetched_at')
+    fetched = bank[0].get('fetched_at')
     if not isinstance(fetched, (int, float)):
         return None
     return max(0.0, time.time() - float(fetched))
@@ -214,13 +230,13 @@ def load_cached_questions(
     for category in cats:
         if category not in SUBJECTS:
             continue
-        data = read_cache(category, cache_dir)
-        if not data:
+        bank = _read_bank(category, cache_dir)
+        if not bank:
             continue
         age = cache_age(category, cache_dir)
         if max_age is not None and age is not None and age > max_age:
             logger.info('Кеш вопросов %s устарел (%.1f дней) — нужен sync', category, age / 86400)
-        result.extend(data['questions'])
+        result.extend(deepcopy(bank[1]))
     return result
 
 

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import secrets
 import time
 from typing import Any, Dict, List, Optional
 
@@ -194,11 +195,14 @@ def health_payload(
     """
     storage_ok = True
     if storage is not None:
-        probe_key = 'health:probe'
+        probe_key = 'health:probe:' + secrets.token_hex(16)
+        probe = {'ts': time.time()}
         try:
-            storage.set(probe_key, {'ts': time.time()}, 60)
-            storage_ok = storage.get(probe_key) is not None
-            storage.delete(probe_key)
+            try:
+                storage.set(probe_key, probe, 60)
+                storage_ok = storage.get(probe_key) == probe
+            finally:
+                storage.delete(probe_key)
         except Exception:  # noqa: BLE001 — health не должен падать из-за бэкенда
             storage_ok = False
 

@@ -40,6 +40,7 @@ from urllib.error import HTTPError
 from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from ._cache_io import image_write_lock, staged_file
 from .questions.sdamgia import USER_AGENT, default_cache_dir
 
 #: Префикс URL, по которому интеграции отдают картинки из кеша.
@@ -153,11 +154,9 @@ def read_image(key: str, cache_dir: Optional[str] = None) -> Optional[dict]:
     if len(data) > MAX_IMAGE_BYTES:
         return None
 
-    meta: dict = {}
-    try:
-        with open(_meta_path(key, cache_dir), encoding='utf-8') as f:
-            meta = json.load(f)
-    except (OSError, ValueError):
+    meta = _read_meta(key, cache_dir)
+    # Читатель мог попасть между двумя заменами. Старые кеши без хеша допустимы.
+    if 'sha256' in meta and meta['sha256'] != hashlib.sha256(data).hexdigest():
         meta = {}
 
     content_type = _normalize_type(meta.get('content_type')) or _sniff(data)
@@ -232,22 +231,19 @@ def store_image(url: str, data: bytes, content_type: Optional[str] = None,
     os.makedirs(target_dir, exist_ok=True)
 
     data_path = _data_path(key, cache_dir)
-    tmp = f'{data_path}.tmp'
-    with open(tmp, 'wb') as f:
-        f.write(data)
-    os.replace(tmp, data_path)
-
     meta = {
         'url': url,
+        'sha256': hashlib.sha256(data).hexdigest(),
         'content_type': resolved,
         'size': len(data),
         'fetched_at': time.time(),
     }
     meta_path = _meta_path(key, cache_dir)
-    tmp_meta = f'{meta_path}.tmp'
-    with open(tmp_meta, 'w', encoding='utf-8') as f:
-        json.dump(meta, f, ensure_ascii=False)
-    os.replace(tmp_meta, meta_path)
+    encoded = json.dumps(meta, ensure_ascii=False).encode('utf-8')
+    with staged_file(data_path, data) as tmp, staged_file(meta_path, encoded) as tmp_meta:
+        with image_write_lock(target_dir):
+            os.replace(tmp, data_path)
+            os.replace(tmp_meta, meta_path)
 
     return {'key': key, 'path': data_path, 'content_type': resolved,
             'size': len(data), 'url': url}

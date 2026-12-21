@@ -36,20 +36,20 @@ REDIS_URL = os.environ.get('KREMLE_TEST_REDIS_URL', 'redis://localhost:6379/15')
 
 @pytest.fixture(scope='module')
 def live_redis():
-    client = redis.from_url(REDIS_URL, decode_responses=True)
-    try:
-        client.ping()
-    except Exception as exc:  # noqa: BLE001 — нет сервера = скип, а не падение
-        if os.environ.get('KREMLE_TEST_REDIS_FAKE') != '1':
-            pytest.skip(f'Redis недоступен ({REDIS_URL}): {exc}')
-        fake = pytest.importorskip('fakeredis', reason='fakeredis не установлен')
+    if os.environ.get('KREMLE_TEST_REDIS_FAKE') == '1':
+        fake = pytest.importorskip('fakeredis')
         client = fake.FakeRedis(decode_responses=True)
-    yield client
+    else:
+        client = redis.from_url(REDIS_URL, decode_responses=True)
     try:
-        client.flushdb()
-    except Exception:  # noqa: BLE001
-        pass
-    client.close()
+        try:
+            client.ping()
+        except (redis.ConnectionError, redis.TimeoutError) as exc:
+            pytest.skip(f'Redis недоступен ({exc})')
+        yield client
+    finally:
+        # Только фикстура prefix удаляет созданные тестом ключи.
+        client.close()
 
 
 @pytest.fixture
@@ -149,18 +149,18 @@ async def make_async_client():
     «прогретый» в другом (или уже закрытом) цикле, падает с
     ``RuntimeError: another coroutine is already waiting for incoming data``.
     """
+    if os.environ.get('KREMLE_TEST_REDIS_FAKE') == '1':
+        fake = pytest.importorskip('fakeredis.aioredis')
+        return fake.FakeRedis(decode_responses=True)
     from redis import asyncio as aioredis
 
     client = aioredis.from_url(REDIS_URL, decode_responses=True)
     try:
         await client.ping()
         return client
-    except Exception as exc:  # noqa: BLE001
+    except (redis.ConnectionError, redis.TimeoutError) as exc:
         await close_async(client)
-        if os.environ.get('KREMLE_TEST_REDIS_FAKE') != '1':
-            pytest.skip(f'Redis недоступен ({REDIS_URL}): {exc}')
-        import fakeredis.aioredis
-        return fakeredis.aioredis.FakeRedis(decode_responses=True)
+        pytest.skip(f'Redis недоступен ({exc})')
 
 
 async def close_async(client):
@@ -308,3 +308,32 @@ class TestTtlApi:
         assert storage.ttl('blacklist:10.1.0.1') == 0
         storage.blacklist_add('10.1.0.2', ttl=120)
         assert 0 < storage.ttl('blacklist:10.1.0.2') <= 120
+
+
+def test_fixture_preserves_unrelated_keys(monkeypatch):
+    from unittest.mock import Mock
+
+    client = Mock(spec=redis.Redis)
+    monkeypatch.delenv('KREMLE_TEST_REDIS_FAKE', raising=False)
+    monkeypatch.setattr(redis, 'from_url', lambda *args, **kwargs: client)
+    assert list(live_redis.__wrapped__()) == [client]
+    client.flushdb.assert_not_called()
+    client.close.assert_called_once()
+
+
+def test_prefix_cleanup_is_scoped(live_redis):
+    other = f'kremle-test:{uuid.uuid4().hex}:sentinel'
+    unrelated = f'unrelated:{uuid.uuid4().hex}'
+    try:
+        for key in (other, unrelated):
+            live_redis.set(key, 'ok', ex=60)
+        # Выполняем финализатор вложенной фикстуры до проверки ключей.
+        nested = prefix.__wrapped__(live_redis)
+        temp = next(nested) + 'sentinel'
+        live_redis.set(temp, 'ok', ex=60)
+        assert list(nested) == []
+        assert live_redis.get(temp) is None
+        for key in (other, unrelated):
+            assert live_redis.get(key) == 'ok'
+    finally:
+        live_redis.delete(other, unrelated)

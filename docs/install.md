@@ -102,8 +102,23 @@ docker run -p 8000:8000 ghcr.io/rudolf1517/kremle-detect:latest
 ```bash
 docker compose up              # возьмёт latest из GHCR или соберёт локально
 docker compose pull && docker compose up     # точно без сборки
-docker compose --profile redis up            # демо + Redis
+KREMLE_REDIS_URL=redis://redis:6379/0 docker compose --profile redis up --build
 ```
+
+Профиль `redis` запускает сервер Redis. Чтобы демо использовало его, передайте
+`KREMLE_REDIS_URL` как в примере выше. После запуска проверьте из второго терминала:
+
+```bash
+docker compose exec -T demo python -c '
+import json, urllib.request
+with urllib.request.urlopen("http://127.0.0.1:8000/kremle/health", timeout=5) as response:
+    health = json.load(response)
+assert health["storage"] == "redis" and health["storage_ok"], health
+print("Redis OK")'
+```
+
+Для проверки сборки из исходников запустите `sh scripts/smoke-docker-redis.sh`
+из корня проекта. Скрипт создаёт временную сеть и два контейнера без публикации портов.
 
 Теги образа: `latest` и `X.Y.Z` — по релизному тегу, `edge` — с каждой сборки
 `main`. Собираются `linux/amd64` и `linux/arm64` (Raspberry Pi, Mac на ARM).

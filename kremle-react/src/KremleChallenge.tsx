@@ -164,6 +164,8 @@ export function KremleChallenge({
   logoutUrl,
   autoReloadOnExpired,
   fingerprint,
+  fetchImpl,
+  redirectOnPass = true,
   onPass,
   onFail,
   onError,
@@ -181,6 +183,7 @@ export function KremleChallenge({
     answers,
     setAnswer,
     submit,
+    reload,
     retry,
     loading,
     submitting,
@@ -194,6 +197,7 @@ export function KremleChallenge({
     logoutUrl,
     autoReloadOnExpired,
     fingerprint,
+    fetchImpl,
   })
 
   const secondsLeft = useSecondsLeft(expiresAt)
@@ -206,13 +210,13 @@ export function KremleChallenge({
     notified.current = result
     if (result.passed) {
       onPass?.(result)
-      if (result.redirect && typeof window !== 'undefined') {
+      if (redirectOnPass && result.redirect && typeof window !== 'undefined') {
         window.location.href = result.redirect
       }
     } else {
       onFail?.(result)
     }
-  }, [result, onPass, onFail])
+  }, [result, onPass, onFail, redirectOnPass])
 
   useEffect(() => {
     if (error) onError?.(error)
@@ -304,7 +308,11 @@ export function KremleChallenge({
         </fieldset>
       ))}
 
-      {result ? (
+      {error && !questions.length ? (
+        <button type="button" style={base.btn} onClick={() => void reload()}>
+          [ повторить загрузку ]
+        </button>
+      ) : result ? (
         <ResultBox
           result={result}
           onRetry={retry}

@@ -58,7 +58,7 @@ class TestJsonGuard:
         assert result.status_code == 403
         body = json.loads(result.content)
         assert body['error'] == 'captcha_required'
-        assert body['challenge_url'] == '/kremle/challenge'
+        assert body['challenge_url'] == '/kremle/challenge/'
         assert result['Cache-Control'].startswith('no-store')
 
     def test_xhr_gets_json(self):
@@ -210,3 +210,25 @@ class TestStatusBindIp:
             other.session = request.session
             second = json.loads(v['kremle_status'](other).content)
             assert second['verified'] is False
+
+
+@override_settings(APPEND_SLASH=False, KREMLE_STICKY_REFERRER=True)
+def test_challenge_links_resolve_without_redirects():
+    from django.urls import resolve, reverse
+
+    expected = reverse('kremle_challenge')
+    request = make_request(accept='application/json')
+    request.META['HTTP_REFERER'] = 'https://yandex.ru/search?q=x'
+    response, _ = run_middleware(request)
+    assert response.status_code == 403
+    url = json.loads(response.content)['challenge_url']
+    assert url == expected
+    assert resolve(url).url_name == 'kremle_challenge'
+    challenge = make_request(url, ua=YANDEX_UA, accept='application/json')
+    _, called = run_middleware(challenge)
+    assert called
+    assert resolve(url).func(challenge).status_code == 200
+    status = views()['kremle_status'](request)
+    assert json.loads(status.content)['challenge_url'] == expected
+    html, _ = run_middleware(make_request(ua=YANDEX_UA))
+    assert html['Location'] == expected

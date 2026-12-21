@@ -5,6 +5,9 @@ JSON-гард, health/stats/metrics, TTL «пройдено», logout, monitor-�
 """
 
 
+import json
+from unittest.mock import Mock
+
 import pytest
 
 flask = pytest.importorskip('flask', reason='flask not installed')
@@ -12,6 +15,7 @@ flask = pytest.importorskip('flask', reason='flask not installed')
 from flask import Flask  # noqa: E402
 
 from kremle_detect.integrations.flask_ext import KremleFlask  # noqa: E402
+from kremle_detect.session import TOKEN_KEY  # noqa: E402
 from kremle_detect.storage import MemoryStorage  # noqa: E402
 
 YANDEX_UA = 'Mozilla/5.0 (Windows NT 10.0) YaBrowser/24.1 Yowser/2.5 Safari/537.36'
@@ -268,12 +272,63 @@ class TestChallengePayload:
         assert r.status_code == 200
         assert r.get_json()['error'] == 'invalid_token'
 
-    def test_verify_malformed_body_is_invalid_token(self):
-        """Тело не JSON — не 500, а штатная ошибка токена."""
-        app, _ = make_app()
-        r = app.test_client().post('/kremle/verify', data='not json')
-        assert r.status_code == 200
-        assert r.get_json()['error'] == 'invalid_token'
+    @pytest.mark.parametrize('body', ['{"answers":', '[]', 'null', 'false', '1', '"text"', ''])
+    def test_malformed_body_preserves_attempt(self, body):
+        app, kremle = make_app(rate_limit=1)
+        client = app.test_client()
+        engine = kremle.engine
+        token = client.get('/kremle/challenge', headers={'Accept': 'application/json'}).get_json()['token']
+        response = client.post('/kremle/verify', data=body, content_type='application/json')
+        assert response.status_code == 400
+        assert response.get_json() == {'error': 'invalid_json'}
+        assert 'no-store' in response.headers['Cache-Control']
+        with client.session_transaction() as session:
+            assert session[TOKEN_KEY] == token
+        assert engine.metrics.snapshot()['verify_total'] == 0
+        assert engine.metrics.snapshot()['fail_total'] == 0
+        assert engine.fail_streak('127.0.0.1') == 0
+        assert not engine.check_rate_limit('127.0.0.1')
+
+        # Старые клиенты могут передать только ответы, без токена и Content-Type.
+        stored = engine.get_challenge(token)
+        answers = {str(i): q['ans'] for i, q in enumerate(stored.questions)}
+        retry = client.post('/kremle/verify', data=json.dumps({'answers': answers}))
+        assert retry.get_json()['passed'] is True
+        assert engine.get_challenge(token) is None
+        assert engine.metrics.snapshot()['verify_total'] == 1
+
+
+@pytest.mark.parametrize('passed', [True, False])
+def test_notification_error_preserves_result_and_session(passed, caplog):
+    callback = Mock(side_effect=ConnectionError('logs down'))
+    name = 'on_pass' if passed else 'on_fail'
+    app, kremle = make_app(**{name: callback})
+    engine = kremle.engine
+    client = app.test_client()
+    token = client.get('/kremle/challenge', headers={'Accept': 'application/json'}).get_json()['token']
+    stored = engine.get_challenge(token)
+    total = len(stored.questions)
+    answers = {str(i): q['ans'] if passed else (q['ans'] + 1) % len(q['opts'])
+               for i, q in enumerate(stored.questions)}
+    response = client.post('/kremle/verify', json={'answers': answers})
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data['passed'] is passed
+    assert data['errors'] == (0 if passed else total)
+    assert data['total'] == total
+    assert data['redirect'] == ('/' if passed else None)
+    assert client.get('/kremle/status').get_json()['verified'] is passed
+    with client.session_transaction() as session:
+        assert TOKEN_KEY not in session
+    assert engine.get_challenge(token) is None
+    stats = engine.metrics.snapshot()
+    assert stats['verify_total'] == 1
+    assert stats['pass_total'] == int(passed)
+    assert stats['fail_total'] == int(not passed)
+    assert engine.fail_streak('127.0.0.1') == int(not passed)
+    assert engine.storage.log_get(1)[0]['event'] == ('pass' if passed else 'fail')
+    assert any(name in r.message and r.exc_info for r in caplog.records)
+    callback.assert_called_once_with('127.0.0.1', data['errors'], total)
 
 
 class TestStatusBindIp:

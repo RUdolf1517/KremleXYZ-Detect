@@ -342,3 +342,30 @@ class TestHeadlessFullFlow:
         r = client.get('/protected', headers={'User-Agent': YANDEX_UA})
         assert r.status_code == 200
         assert r.json() == {'ok': True}
+
+
+@pytest.mark.parametrize('mode', ['root', 'mount', 'proxy', 'stripped'])
+def test_challenge_paths(mode):
+    app = make_app(headless=False)
+    root = '' if mode == 'root' else '/shop'
+    path = '' if mode == 'stripped' else root
+    if mode == 'mount':
+        parent = FastAPI()
+        parent.mount(root, app)
+        app = parent
+    scope_root = root if mode in ('proxy', 'stripped') else ''
+    with TestClient(app, root_path=scope_root, headers={'user-agent': YANDEX_UA}) as client:
+        redirect = client.get(path + '/protected', follow_redirects=False)
+        assert redirect.status_code == 302
+        assert redirect.headers['location'] == root + '/kremle/challenge'
+        headers = {'accept': 'application/json'}
+        blocked = client.get(path + '/protected', headers=headers)
+        assert blocked.status_code == 403
+        assert blocked.json()['challenge_url'] == redirect.headers['location']
+        challenge = client.get(path + '/kremle/challenge', headers=headers)
+        assert challenge.status_code == 200
+        assert challenge.json()['verify_url'] == root + '/kremle/verify'
+        form = client.get(path + '/kremle/challenge', headers={'accept': 'text/html'})
+        assert form.status_code == 200
+        assert root + '/kremle/verify' in form.text
+        assert client.get(path + '/kremle/status').status_code == 200

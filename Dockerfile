@@ -27,7 +27,7 @@ WORKDIR /app
 # Сначала зависимости — слой кешируется между сборками
 COPY pyproject.toml README.md ./
 COPY kremle_detect ./kremle_detect
-RUN pip install --upgrade pip && pip install ".[demo]"
+RUN pip install --upgrade pip && pip install ".[demo,redis]"
 
 # Кеш вопросов «Решу ЕГЭ» живёт в томе, а не в образе
 ENV KREMLE_CACHE_DIR=/data/cache

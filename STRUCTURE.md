@@ -20,6 +20,7 @@ KremleXYZ-Detect/
 │   ├── storage.py                   MemoryStorage, RedisStorage, EventLog
 │   ├── storage_async.py             AsyncRedisStorage, AsyncStorageAdapter (threadpool)
 │   ├── ip.py                        Резолвинг IP, авто/явные trusted proxies, IP/CIDR
+│   ├── _cache_io.py                 Временные файлы и блокировка записи кеша
 │   ├── images.py                    Картинки к заданиям (вкл/выкл, атрибуция)
 │   ├── deprecations.py              Устаревшие имена и сроки (DeprecationWarning до 3.0)
 │   ├── questions/                   Банк вопросов
@@ -93,6 +94,7 @@ KremleXYZ-Detect/
 │   ├── pages.yml                    Сайт документации и демо на GitHub Pages
 │   ├── release.yml                  Публикация по тегу: PyPI (OIDC), npm (provenance), Release
 │   └── sdamgia-live.yml             Ежедневная проверка живого «Решу ЕГЭ»
+├── scripts/smoke-docker-redis.sh    Проверка демо-образа с отдельным Redis
 ├── scripts/loadtest.py              Нагрузочный смоук (rps, p50/p95) — не блокирует CI
 ├── scripts/coverage_gate.py         Пороги покрытия по модулям из pyproject.toml
 ├── Dockerfile                       Демо-образ

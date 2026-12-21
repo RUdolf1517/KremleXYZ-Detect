@@ -156,3 +156,30 @@ class TestEngineMetrics:
             engine.verify(ch.token, {}, ip='1.2.3.4')
         snap = engine.metrics.snapshot()
         assert snap['blocked_by_reason']['rate_limited'] == 1
+
+
+def test_overlapping_health_checks(monkeypatch):
+    storage = MemoryStorage()
+    original = storage.get
+    nested = []
+
+    def overlap(key):
+        monkeypatch.setattr(storage, 'get', original)
+        nested.append(health_payload('test', storage)['storage_ok'])
+        return original(key)
+
+    monkeypatch.setattr(storage, 'get', overlap)
+    assert health_payload('test', storage)['storage_ok']
+    assert nested == [True]
+    assert not storage._data
+
+
+def test_health_cleans_up_on_read_failure(monkeypatch):
+    storage = MemoryStorage()
+
+    def fail(key):
+        raise OSError('unavailable')
+
+    monkeypatch.setattr(storage, 'get', fail)
+    assert not health_payload('test', storage)['storage_ok']
+    assert not storage._data

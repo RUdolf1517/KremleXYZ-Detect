@@ -33,6 +33,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .._cache_io import staged_file
+
 logger = logging.getLogger('kremle')
 
 SOURCE = {
@@ -169,10 +171,9 @@ def write_cache(category: str, questions: Sequence[dict], cache_dir: Optional[st
         'fetched_at': time.time(),
         'questions': list(questions),
     }
-    tmp = f'{path}.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(payload, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    encoded = json.dumps(payload, ensure_ascii=False, indent=1).encode('utf-8')
+    with staged_file(path, encoded) as tmp:
+        os.replace(tmp, path)
     # новый файл — старый разбор больше не нужен (mtime может совпасть по
     # гранулярности файловой системы, поэтому не полагаемся только на него)
     _CACHE_MEMO.pop(path, None)

@@ -6,8 +6,7 @@
 #   docker compose pull && docker compose up
 #
 # С Redis (хранилище общее для нескольких воркеров):
-#   docker compose --profile redis up
-#   KREMLE_REDIS_URL=redis://redis:6379/0 docker compose --profile redis up
+#   KREMLE_REDIS_URL=redis://redis:6379/0 docker compose --profile redis up --build
 
 services:
   demo:

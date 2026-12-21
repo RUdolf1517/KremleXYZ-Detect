@@ -81,6 +81,28 @@ def _storage_name(storage: BaseStorage) -> str:
     return type(storage).__name__
 
 
+def _root(request) -> str:
+    return (request.scope.get('root_path') or '').rstrip('/')
+
+
+def _route_path(request) -> str:
+    # ASGI-сервер может передать полный путь или уже убрать префикс.
+    root = _root(request)
+    path = request.scope['path']
+    if root and (path == root or path.startswith(root + '/')):
+        return path[len(root):] or '/'
+    return path
+
+
+def _challenge_response(request, reason, as_json):
+    url = _root(request) + '/kremle/challenge'
+    if as_json:
+        payload = challenge_payload(reason)
+        payload['challenge_url'] = url
+        return JSONResponse(payload, status_code=403, headers=no_store_headers())
+    return RedirectResponse(url, status_code=302)
+
+
 class KremleFastAPI:
     """
     FastAPI-интеграция.
@@ -211,7 +233,7 @@ class KremleFastAPI:
         return wants_json(
             request.headers.get('accept'),
             request.headers.get('x-requested-with'),
-            request.url.path,
+            _route_path(request),
         )
 
     def _is_document(self, request) -> bool:
@@ -258,7 +280,7 @@ class KremleFastAPI:
 
         @app.middleware('http')
         async def kremle_guard(request: Request, call_next):
-            path = request.url.path
+            path = _route_path(request)
 
             if path.startswith('/kremle/') or any(path.startswith(s) for s in skip_paths):
                 return await call_next(request)
@@ -303,7 +325,7 @@ class KremleFastAPI:
                                         status_code=403, headers=no_store_headers())
                 return PlainTextResponse('Доступ заблокирован.', status_code=403)
             if decision.action == 'challenge':
-                request.session[NEXT_KEY] = str(request.url)
+                request.session[NEXT_KEY] = str(request.url.replace(path=_root(request) + path))
                 if overlay:
                     # «Поверх страницы»: долг ставим при любом сигнале — по
                     # нему окно понимает, что показывать капчу. Переход по
@@ -315,22 +337,16 @@ class KremleFastAPI:
                     # Referer поисковика приходит только с первым запросом: без
                     # записи в сессии капча обходится стиранием её адреса.
                     mark_pending(request.session, decision.reason, sticky_ttl)
-                if wants_json_fn(request):
-                    return JSONResponse(challenge_payload(decision.reason), status_code=403,
-                                        headers=no_store_headers())
-                return RedirectResponse('/kremle/challenge', status_code=302)
+                return _challenge_response(request, decision.reason, wants_json_fn(request))
 
             sticky = sticky_referrer or overlay
             reason = pending_reason(request.session, sticky_ttl) if sticky else None
             if reason:
                 await run(engine.metrics.count_detect, reason, 'challenge')
-                request.session[NEXT_KEY] = str(request.url)
+                request.session[NEXT_KEY] = str(request.url.replace(path=_root(request) + path))
                 if overlay and is_document_fn(request):
                     return await call_next(request)
-                if wants_json_fn(request):
-                    return JSONResponse(challenge_payload(reason), status_code=403,
-                                        headers=no_store_headers())
-                return RedirectResponse('/kremle/challenge', status_code=302)
+                return _challenge_response(request, reason, wants_json_fn(request))
 
             return await call_next(request)
 
@@ -354,7 +370,7 @@ class KremleFastAPI:
             # из Host, а за обратным прокси/в песочнице Host бывает внутренним
             # (127.0.0.1:8000). Тогда браузер стучится по этому адресу к себе
             # и капча «не отправляется» с ошибкой соединения.
-            root_path = request.scope.get('root_path', '') or ''
+            root_path = _root(request)
             verify_url = root_path + str(request.app.url_path_for('kremle_verify'))
 
             # to_dict — чистая сериализация без I/O, threadpool не нужен
@@ -401,7 +417,7 @@ class KremleFastAPI:
                     ua=request.headers.get('user-agent'),
                     ttl=engine.verified_ttl,
                 )
-                next_url = request.session.pop(NEXT_KEY, '/')
+                next_url = request.session.pop(NEXT_KEY, _root(request) + '/')
                 result['redirect'] = next_url
             else:
                 result['redirect'] = None
@@ -429,7 +445,7 @@ class KremleFastAPI:
                 'expires_in': remaining_seconds(state),
                 'pending': bool(pending),
                 'reason': pending,
-                'challenge_url': '/kremle/challenge' if pending else None,
+                'challenge_url': _root(request) + '/kremle/challenge' if pending else None,
                 'overlay': overlay,
             }, headers=captcha_headers(self.csp_policy))
 

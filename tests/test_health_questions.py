@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from kremle_detect.captcha import CaptchaEngine
+from kremle_detect.captcha import CaptchaEngine, NoQuestionsError
 from kremle_detect.metrics import health_payload
 from kremle_detect.questions import (
     DEFAULT_STALE_CACHE_HOURS, questions_health,
@@ -132,8 +132,56 @@ class TestQuestionsHealth:
         assert health['count'] == 1
         assert health['reason'] is None
 
+    def test_only_extra_counts_text_only_without_images_flag(self, cache_dir):
+        extra = [dict(IMAGE_QUESTION), dict(CACHED_QUESTION)]
+        health = questions_health(
+            ['math'], source='own', only_extra=True, extra_questions=extra,
+            allow_images=False,
+        )
+        assert health['count'] == 1
+        assert health['own'] == 1
+        assert questions_health(
+            ['math'], source='own', only_extra=True, extra_questions=extra,
+            allow_images=True,
+        )['count'] == 2
+
+    def test_only_extra_image_only_bank_is_empty(self, cache_dir):
+        health = questions_health(
+            ['math'], source='own', only_extra=True,
+            extra_questions=[dict(IMAGE_QUESTION)], allow_images=False,
+        )
+        assert health['count'] == 0
+        assert health['own'] == 0
+
 
 class TestEngineHealth:
+    def test_fully_filtered_bank_reports_zero_and_raises(self, cache_dir):
+        engine = CaptchaEngine(
+            categories=['math'], question_count=1, max_errors=0, secret='test',
+            challenge_rate_limit=0, only_extra=True, questions_images=False,
+            extra_questions=[{
+                'q': 'График?', 'opts': ['1', '2'], 'ans': 0,
+                'images': [{'url': 'https://example.invalid/fig.png', 'alt': ''}],
+            }],
+        )
+        assert engine.questions_health()['count'] == 0
+        with pytest.raises(NoQuestionsError):
+            engine.create_challenge()
+
+    def test_mixed_set_counts_only_text_without_images_flag(self, cache_dir):
+        image_question = {
+            'q': 'График?', 'opts': ['1', '2'], 'ans': 0,
+            'images': [{'url': 'https://example.invalid/fig.png', 'alt': ''}],
+        }
+        engine = CaptchaEngine(
+            categories=['math'], question_count=1, max_errors=0, secret='test',
+            challenge_rate_limit=0, only_extra=True, questions_images=False,
+            extra_questions=[image_question, {'q': 'Текст', 'opts': ['1', '2'], 'ans': 0}],
+        )
+        assert engine.questions_health()['count'] == 1
+        challenge = engine.create_challenge()
+        assert [q['q'] for q in challenge.safe_questions] == ['Текст']
+
     def test_engine_reports_its_own_settings(self, cache_dir):
         engine = CaptchaEngine(categories=['math'], questions_source='sdamgia',
                                challenge_rate_limit=0)

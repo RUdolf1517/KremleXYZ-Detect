@@ -300,6 +300,10 @@ def questions_health(
     source = normalize_source(source)
     cats = [c.lower() for c in (categories or ALL_CATEGORY_NAMES)]
     extra = [dict(q) for q in (extra_questions or [])]
+    if not allow_images:
+        # Тот же фильтр, что в CaptchaEngine._create_challenge: рисунок из
+        # extra_questions без questions_images в капчу не попадает.
+        extra = [q for q in extra if not q.get('images')]
 
     own = _builtin_pool(cats) + extra
     if not allow_images:
@@ -340,7 +344,7 @@ def questions_health(
     elif source == 'sdamgia':
         count = len(cached)
     elif source == 'auto' and cached:
-        count = len(cached) + sum(1 for q in extra if allow_images or not q.get('images'))
+        count = len(cached) + len(extra)
     elif source == 'own':
         count = len(own)
     else:

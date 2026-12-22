@@ -210,6 +210,22 @@ class TestSsrfGuard:
         images._assert_public_url('http://127.0.0.1:8080/x.png', allow_private=True)
 
 
+def test_response_headers_allow_overwritten_content(tmp_path):
+    cache = str(tmp_path)
+    cache_control = images.RESPONSE_HEADERS['Cache-Control']
+    assert 'immutable' not in cache_control
+    assert 'no-cache' in cache_control
+
+    # тот же адрес, другие байты: force=True перекачивает и перезаписывает файл
+    download_image(URL, cache, get=fake_fetcher(PNG))
+    updated = PNG + b'\x01' * 8
+    result = download_image(URL, cache, get=fake_fetcher(updated), force=True)
+    assert result['cached'] is False
+    assert read_image(image_key(URL), cache)['bytes'] == updated
+    # URL для клиента не меняется
+    assert localize_image(URL, cache)['url'] == local_url(image_key(URL))
+
+
 class TestCacheQuestions:
     def test_counts(self, tmp_path):
         url2 = 'https://cdn.example.test/extra.png'
@@ -334,7 +350,8 @@ class TestFlaskRoute:
         assert response.status_code == 200
         assert response.data == PNG
         assert response.headers['Content-Type'] == 'image/png'
-        assert 'immutable' in response.headers['Cache-Control']
+        assert 'no-cache' in response.headers['Cache-Control']
+        assert 'immutable' not in response.headers['Cache-Control']
         assert response.headers['X-Content-Type-Options'] == 'nosniff'
 
     def test_unknown_key_is_404(self, tmp_path):

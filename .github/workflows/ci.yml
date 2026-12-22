@@ -422,17 +422,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: pip-audit
+      - name: Зависимости Python и pip-audit
         run: |
-          pip install pip-audit
-          pip-audit --strict --desc || true
+          python -m pip install -e ".[all,test]"
+          python -m pip freeze --exclude-editable > "$RUNNER_TEMP/requirements.txt"
+          python -m pip install pip-audit
 
       - uses: actions/setup-node@v7
+        if: always()
         with:
-          node-version: "22"   # jsdom 30 требует Node ^22.22.2
+          node-version: "22"
 
-      - name: npm audit
-        working-directory: kremle-react
-        run: |
-          npm ci --ignore-scripts
-          npm audit --audit-level=high || true
+      - name: Аудит Python и обоих npm-пакетов
+        if: always()
+        run: python scripts/audit_dependencies.py "$RUNNER_TEMP/requirements.txt"

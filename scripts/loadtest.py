@@ -13,10 +13,10 @@
 ``KREMLE_REDIS_URL``. Один прогон = одно хранилище, поэтому память и Redis
 сравниваются двумя запусками:
 
-    kremle-detect serve --port 8000 &            # память
+    KREMLE_DEMO_LOADTEST=1 kremle-detect serve --port 8000 &            # память
     python scripts/loadtest.py --json-out memory.json
 
-    KREMLE_REDIS_URL=redis://localhost:6379/0 kremle-detect serve --port 8001 &
+    KREMLE_DEMO_LOADTEST=1 KREMLE_REDIS_URL=redis://localhost:6379/0 kremle-detect serve --port 8001 &
     python scripts/loadtest.py --url http://127.0.0.1:8001 --json-out redis.json
 
 В CI оба прогона делаются подряд (джоб ``loadtest``, сервис Redis), поэтому
@@ -24,7 +24,7 @@
 
 Что измеряет:
     * обычный запрос (не-Яндекс UA) — «горячий путь» через гард;
-    * запрос с Яндекс-UA — создание челленджа + 403/302;
+    * запрос с Яндекс-UA — создание челленджа + 403;
     * полный цикл капчи: GET /kremle/challenge → POST /kremle/verify.
 
 Зависимостей, кроме стандартной библиотеки, нет. Числа — для одного процесса
@@ -56,6 +56,7 @@ class Stats:
     name: str
     latencies: List[float] = field(default_factory=list)
     errors: int = 0
+    outcomes: dict = field(default_factory=dict)
     statuses: dict = field(default_factory=dict)
     wall_time: float = 0.0
 
@@ -81,6 +82,7 @@ class Stats:
             f'{self.name}\n'
             f'  запросов: {self.count}  за {self.wall_time:.2f} с  →  {rps:.0f} rps\n'
             f'  ошибок:   {self.errors}\n'
+            f'  исходы: {self.outcomes}\n'
             f'  статусы:  {statuses}\n'
             f'  задержка: p50 {self.percentile(0.5) * 1000:.1f} ms · '
             f'p95 {self.percentile(0.95) * 1000:.1f} ms · '
@@ -106,25 +108,37 @@ def http(method: str, url: str, *, data: dict = None, headers: dict = None,
         return 0, str(exc).encode()
 
 
-def run_workers(name: str, count: int, concurrency: int, action: Callable[[], int]) -> Stats:
-    """Гоняет ``action`` в пуле потоков и собирает статистику."""
+def classify(status: int, expected: int = 200) -> str:
+    if status == 0:
+        return 'network'
+    if status == 429:
+        return 'rate_limited'
+    return 'ok' if status == expected else 'unexpected_status'
+
+
+def run_workers(name: str, count: int, concurrency: int, action: Callable) -> Stats:
+    """Изменяем счётчики только в потоке, собирающем результаты."""
     stats = Stats(name)
 
-    def task():
+    def task(_):
         started = time.perf_counter()
         try:
-            status = action()
-        except Exception:  # noqa: BLE001
-            status = 0
-        elapsed = time.perf_counter() - started
-        if status == 0:
-            stats.errors += 1
-        stats.add(elapsed, status)
-        return status
+            response = action()
+            if isinstance(response, tuple):
+                status, outcome = response
+            else:
+                status, outcome = response, classify(response)
+        except Exception:
+            status, outcome = 0, 'client_error'
+        return time.perf_counter() - started, status, outcome
 
     started = time.perf_counter()
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        list(pool.map(lambda _: task(), range(count)))
+        for elapsed, status, outcome in pool.map(task, range(count)):
+            stats.add(elapsed, status)
+            stats.outcomes[outcome] = stats.outcomes.get(outcome, 0) + 1
+            if outcome not in ('ok', 'evaluated'):
+                stats.errors += 1
     stats.wall_time = time.perf_counter() - started
     return stats
 
@@ -136,40 +150,58 @@ def scenario_normal(base: str) -> Callable[[], int]:
     return action
 
 
-def scenario_yandex(base: str) -> Callable[[], int]:
+def scenario_yandex(base: str) -> Callable[[], tuple]:
     """Яндекс-UA: челлендж создаётся, клиент получает 403 JSON."""
     url = f'{base}/api/me'
-    def action() -> int:
+    def action() -> tuple:
         status, _ = http('GET', url, headers={
             'User-Agent': YANDEX_UA, 'Accept': 'application/json',
         })
-        return status
+        return status, classify(status, 403)
     return action
 
 
-def scenario_full_captcha(base: str) -> Callable[[], int]:
+def scenario_full_captcha(base: str) -> Callable[[], tuple]:
     """Полный цикл: challenge → verify (ответы угадываем — нам важна цена пути)."""
     challenge_url = f'{base}/kremle/challenge'
     verify_url = f'{base}/kremle/verify'
 
-    def action() -> int:
+    def action() -> tuple:
         status, raw = http('GET', challenge_url, headers={
             'User-Agent': YANDEX_UA, 'Accept': 'application/json',
         })
         if status != 200:
-            return status
+            return status, classify(status)
         try:
             payload = json.loads(raw)
-        except ValueError:
-            return 0
-        answers = {
-            str(i): random.randrange(len(q['opts']))
-            for i, q in enumerate(payload.get('questions', []))
-        }
-        status, _ = http('POST', verify_url, data={
-            'token': payload['token'], 'answers': answers,
+            answers = {
+                str(i): random.randrange(len(q['opts']))
+                for i, q in enumerate(payload['questions'])
+            }
+            token = payload['token']
+            if not answers or not token:
+                return status, 'invalid_response'
+        except (ValueError, KeyError, TypeError):
+            return status, 'invalid_response'
+        status, raw = http('POST', verify_url, data={
+            'token': token, 'answers': answers,
         }, headers={'User-Agent': YANDEX_UA})
-        return status
+        if status != 200:
+            return status, classify(status)
+        try:
+            result = json.loads(raw)
+        except ValueError:
+            return status, 'invalid_response'
+        if not isinstance(result, dict):
+            return status, 'invalid_response'
+        if result.get('error') == 'rate_limited':
+            return status, 'rate_limited'
+        if (result.get('error') or not isinstance(result.get('passed'), bool)
+                or type(result.get('total')) is not int or result['total'] != len(answers)
+                or type(result.get('errors')) is not int
+                or not 0 <= result['errors'] <= len(answers)):
+            return status, 'invalid_response'
+        return status, 'evaluated'
 
     return action
 
@@ -226,6 +258,8 @@ def main(argv=None) -> int:
         summary[name] = {
             'count': stats.count,
             'errors': stats.errors,
+            'statuses': stats.statuses,
+            'outcomes': stats.outcomes,
             'rps': round(stats.count / stats.wall_time, 1) if stats.wall_time else 0.0,
             'p50_ms': round(stats.percentile(0.5) * 1000, 1),
             'p95_ms': round(stats.percentile(0.95) * 1000, 1),

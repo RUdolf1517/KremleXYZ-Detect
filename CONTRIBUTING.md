@@ -168,7 +168,7 @@ python -m pip install -e ".[all,test]"
 ```bash
 ruff check .
 mypy kremle_detect
-python -m pytest tests/ -q -rs --cov=kremle_detect --cov-report=json
+python -m pytest tests/ -q -rs --cov=kremle_detect --cov-report=json --cov-fail-under=85
 python scripts/coverage_gate.py
 ```
 

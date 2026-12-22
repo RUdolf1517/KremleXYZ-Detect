@@ -14,6 +14,7 @@
  * покажет окно, после прохождения перезагрузит страницу.
  */
 
+import { localRoute } from './route.js'
 import { createWidget } from './widget.js'
 
 const OVERLAY_STYLE = {
@@ -39,10 +40,10 @@ const OVERLAY_STYLE = {
   },
 }
 
+const locks = new WeakMap()
 const DEFAULTS = {
   statusUrl: '/kremle/status',
   challengeUrl: '/kremle/challenge',
-  verifyUrl: '/kremle/verify',
   title: '[ проверка ]',
   description: 'Сайт проверяет, что за браузером человек. Это ненадолго.',
   reloadOnPass: true,
@@ -87,7 +88,9 @@ export function guardOverlay(options = {}) {
   let backdrop = null
   let card = null
   let widget = null
-  let previousOverflow = ''
+  let scrollRoot = null
+  let forced = false
+  let checkId = 0
 
   function build() {
     backdrop = element('div', OVERLAY_STYLE.backdrop)
@@ -105,10 +108,11 @@ export function guardOverlay(options = {}) {
       if (event.target === backdrop) event.stopPropagation()
     })
     card.addEventListener('keydown', (event) => trapFocus(event))
-    ;(document.body || document.documentElement).appendChild(backdrop)
-
-    previousOverflow = document.body ? document.body.style.overflow : ''
-    if (document.body) document.body.style.overflow = 'hidden'
+    scrollRoot = document.body || document.documentElement
+    scrollRoot.appendChild(backdrop)
+    const lock = locks.get(scrollRoot) || { count: 0, previous: scrollRoot.style.overflow }
+    if (lock.count++ === 0) scrollRoot.style.overflow = 'hidden'
+    locks.set(scrollRoot, lock)
   }
 
   function trapFocus(event) {
@@ -127,12 +131,18 @@ export function guardOverlay(options = {}) {
   }
 
   function open() {
+    forced = true
+    show()
+  }
+
+  function show(route) {
     if (state.destroyed || state.open) return
     state.open = true
     build()
 
     widget = createWidget(card, {
-      challengeUrl: config.challengeUrl,
+      challengeUrl: options.challengeUrl ?? route ?? DEFAULTS.challengeUrl,
+      logoutUrl: config.logoutUrl,
       verifyUrl: config.verifyUrl,
       title: config.title,
       description: config.description,
@@ -155,6 +165,8 @@ export function guardOverlay(options = {}) {
   }
 
   function solved(result) {
+    checkId++
+    state.checking = false
     state.solved = true
     state.pending = false
     if (config.onSolved) config.onSolved(result)
@@ -165,6 +177,8 @@ export function guardOverlay(options = {}) {
   }
 
   function close() {
+    forced = false
+    if (!state.open) return
     if (widget) {
       widget.destroy()
       widget = null
@@ -173,11 +187,17 @@ export function guardOverlay(options = {}) {
     backdrop = null
     card = null
     state.open = false
-    if (document.body) document.body.style.overflow = previousOverflow
+    const lock = locks.get(scrollRoot)
+    if (--lock.count === 0) {
+      if (scrollRoot.style.overflow === 'hidden') scrollRoot.style.overflow = lock.previous
+      locks.delete(scrollRoot)
+    }
+    scrollRoot = null
   }
 
   async function check() {
     if (state.destroyed) return null
+    const id = ++checkId
     state.checking = true
     state.error = null
     try {
@@ -187,19 +207,22 @@ export function guardOverlay(options = {}) {
       })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const data = await response.json()
-      if (state.destroyed) return data
+      if (state.destroyed || id !== checkId) return data
       state.pending = Boolean(data && data.pending) && !data.verified
       state.reason = (data && data.reason) || null
-      if (state.pending) open()
+      state.solved = Boolean(data?.verified)
+      if (state.pending) show(localRoute(data.challenge_url))
+      else if (!forced) close()
       return data
     } catch (e) {
       // Статус недоступен — молчим: сервер всё равно не пустит данные,
       // а пугать человека сетевой ошибкой на каждой странице незачем.
+      if (state.destroyed || id !== checkId) return null
       state.error = e && e.message ? e.message : 'status unavailable'
       if (config.onError) config.onError(state.error)
       return null
     } finally {
-      state.checking = false
+      if (id === checkId) state.checking = false
     }
   }
 

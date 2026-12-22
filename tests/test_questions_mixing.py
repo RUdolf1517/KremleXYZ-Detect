@@ -5,6 +5,8 @@
 каждого вопроса видно в JSON челленджа.
 """
 
+import random
+
 import pytest
 
 from kremle_detect.captcha import CaptchaEngine
@@ -12,6 +14,7 @@ from kremle_detect.questions import (
     MIXED_SOURCE,
     SOURCE_ALIASES,
     get_questions,
+    mix_questions,
     normalize_source,
     validate_mixed_ratio,
 )
@@ -117,6 +120,40 @@ class TestMixedPool:
         assert {q['source_kind'] for q in own} == {'own'}
         portal = get_questions(['math'], count=3, source='sdamgia', cache_dir=cache_dir)
         assert {q['source_kind'] for q in portal} == {'sdamgia'}
+
+
+def test_mixed_no_shuffle_is_deterministic(monkeypatch, cache_dir):
+    """shuffle=False: состав и порядок стабильны, RNG не вызывается."""
+    def forbidden(*args, **kwargs):
+        raise AssertionError('shuffle не должен вызываться при shuffle=False')
+
+    monkeypatch.setattr(random.Random, 'shuffle', forbidden)
+    monkeypatch.setattr(random, 'shuffle', forbidden)
+
+    for count in (6, None):
+        first = get_questions(['math'], count=count, shuffle=False,
+                              source=MIXED_SOURCE, cache_dir=cache_dir, mixed_ratio=0.5)
+        second = get_questions(['math'], count=count, shuffle=False,
+                               source=MIXED_SOURCE, cache_dir=cache_dir, mixed_ratio=0.5)
+        assert first == second
+        assert [q['q'] for q in first] == [q['q'] for q in second]
+
+    # при count=None отдаётся весь банк обоих источников
+    full = get_questions(['math'], count=None, shuffle=False,
+                         source=MIXED_SOURCE, cache_dir=cache_dir)
+    assert len(full) == len(PORTAL_QUESTIONS) + len(
+        get_questions(['math'], count=None, shuffle=False, source='own'))
+
+
+def test_mixed_shuffle_still_randomizes():
+    """shuffle=True (по умолчанию) сохраняет случайный порядок."""
+    own = [{'q': f'own {i}', 'opts': ['a', 'b'], 'ans': 0} for i in range(20)]
+    portal = [{'q': f'portal {i}', 'opts': ['a', 'b'], 'ans': 0} for i in range(20)]
+    orders = {
+        tuple(q['q'] for q in mix_questions(own, portal, 10, 0.5, rng=random.Random(seed)))
+        for seed in range(5)
+    }
+    assert len(orders) > 1
 
 
 class TestEngineMixedSource:

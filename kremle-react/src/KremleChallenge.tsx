@@ -2,6 +2,8 @@ import React, { CSSProperties, useEffect, useRef, useState } from 'react'
 import { useKremle } from './useKremle'
 import type { KremleChallengeProps, KremleResult } from './types'
 
+let nextChallenge = 0
+
 const base: Record<string, CSSProperties> = {
   container: {
     fontFamily: 'monospace',
@@ -160,7 +162,7 @@ function formatLeft(seconds: number): string {
  */
 export function KremleChallenge({
   challengeUrl = '/kremle/challenge',
-  verifyUrl = '/kremle/verify',
+  verifyUrl,
   logoutUrl,
   autoReloadOnExpired,
   fingerprint,
@@ -201,6 +203,7 @@ export function KremleChallenge({
   })
 
   const secondsLeft = useSecondsLeft(expiresAt)
+  const [group] = useState(() => ++nextChallenge)
   const honeypotName = useRef<HTMLInputElement>(null)
   const honeypotEmail = useRef<HTMLInputElement>(null)
   const notified = useRef<KremleResult | null>(null)
@@ -295,7 +298,7 @@ export function KremleChallenge({
               <label key={oi} style={{ ...base.label, ...(selected ? base.labelSelected : {}) }}>
                 <input
                   type="radio"
-                  name={`kremle_q${qi}`}
+                  name={`kremle_${group}_q${qi}`}
                   value={oi}
                   checked={selected}
                   onChange={() => setAnswer(qi, oi)}

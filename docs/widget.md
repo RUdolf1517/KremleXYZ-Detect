@@ -4,7 +4,7 @@
 
 Капча ставится на любую страницу двумя строками: `<div>` и `<script src>`.
 Ни Node, ни сборщика, ни React — бандл уже лежит в wheel и отдаётся роутом
-`/kremle/widget/kremle-widget.min.js` (11 КБ, IIFE).
+`/kremle/widget/kremle-widget.min.js` (около 17 КБ без сжатия, IIFE).
 
 ## Минимум
 
@@ -22,9 +22,9 @@ from kremle_detect.widget import widget_snippet
 snippet = widget_snippet()          # <div id="kremle" data-kremle></div> + <script>...
 ```
 
-## Никакого JS на странице
+## Автоматический поиск контейнеров
 
-Достаточно одного `<script src>` и атрибута — виджет сам найдёт контейнер:
+После загрузки скрипта и разметки вызовите `autoMount()` один раз для всех контейнеров:
 
 ```html
 <script src="/kremle/widget/kremle-widget.min.js"></script>
@@ -60,6 +60,12 @@ snippet = widget_snippet()          # <div id="kremle" data-kremle></div> + <scr
 Ручной вариант — `guardOverlay({...})` с методами `check`, `open`, `close`,
 `destroy`, `getState`. Клик по фону и `Esc` окно не закрывают: закрыть окно —
 не значит пройти капчу, долг остаётся. Подробности — [Капча поверх страницы](overlay.md).
+
+Повторный `check()` закрывает автоматическое окно после подтверждения.
+Окно, открытое вручную через `open()`, остаётся до `close()` или решения.
+В React и виджете явные адреса имеют приоритет над локальными путями
+`challenge_url` из статуса и `verify_url` из задания. Далее используются
+стандартные маршруты. При выводе `logout` сохраняется завершающий слеш.
 
 ## Настройки
 
@@ -111,7 +117,21 @@ POST /kremle/verify      ← {token, answers: {"0": 2, ...}, fingerprint}
 |---|---|
 | Свой роут (по умолчанию) | `<script src="/kremle/widget/kremle-widget.min.js">` — файл отдают интеграции |
 | Своя статика | скопировать `kremle_detect/static/widget/kremle-widget.min.js` в `static/` и указать свой путь |
-| CDN/bundler | `import { mount } from 'kremle-widget'` — ESM-сборка `kremle-widget.mjs` |
+| Сборщик | Скопируйте `kremle-widget.mjs` рядом с точкой входа и используйте `import { mount } from './kremle-widget.mjs'` |
+
+ESM из установленного wheel можно загрузить прямо в браузере.
+
+```html
+<div id="kremle"></div>
+<script type="module">
+  import { mount } from '/kremle/widget/kremle-widget.mjs'
+  mount('#kremle')
+</script>
+```
+
+В npm виджет не публикуется. Для импорта по имени пакета сначала выполните
+`npm ci && npm run build` в каталоге `kremle-widget`, затем в проекте
+со сборщиком выполните `npm install /путь/к/kremle-widget`.
 
 Если файла нет (пакет собран без виджета, например из старой ветки), роут
 отвечает `404` с подсказкой `cd kremle-widget && npm run build`.

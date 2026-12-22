@@ -14,6 +14,9 @@
 
 import { collectFingerprint } from './fingerprint.js'
 
+import { localRoute } from './route.js'
+
+let nextWidget = 0
 const STYLE = {
   root: {
     fontFamily: 'monospace',
@@ -137,7 +140,7 @@ function formatLeft(seconds) {
 }
 
 function deriveLogoutUrl(verifyUrl) {
-  return String(verifyUrl).replace(/\/verify\/?$/, '/logout')
+  return String(verifyUrl).replace(/\/verify(\/?)(?=[?#]|$)/, '/logout$1')
 }
 
 /** Сообщение о результате — тем же языком, что в React-компоненте. */
@@ -166,6 +169,8 @@ export function resultMessage(result) {
  */
 export function createWidget(target, options = {}) {
   const config = { ...DEFAULTS, ...options }
+  const group = ++nextWidget
+  let verifyUrl = config.verifyUrl
   const host = typeof target === 'string' ? document.querySelector(target) : target
   if (!host) {
     throw new Error(`kremle-widget: не найден элемент ${String(target)}`)
@@ -347,7 +352,7 @@ export function createWidget(target, options = {}) {
       const input = node('input', STYLE.radio)
       input.type = 'radio'
       input.disabled = state.submitting
-      input.name = `kremle-q${index}`
+      input.name = `kremle-${group}-q${index}`
       input.value = String(optionIndex)
       input.checked = state.answers[String(index)] === optionIndex
       // содержимое варианта — только текстом: вопрос приходит из источника,
@@ -408,6 +413,7 @@ export function createWidget(target, options = {}) {
       if (!Array.isArray(data.questions) || !data.questions.length || !data.token) {
         throw new Error(TEXT.noQuestions)
       }
+      verifyUrl = options.verifyUrl ?? localRoute(data.verify_url) ?? DEFAULTS.verifyUrl
       state.questions = data.questions
       state.token = data.token || ''
       state.sources = Array.isArray(data.sources) ? data.sources : []
@@ -474,7 +480,7 @@ export function createWidget(target, options = {}) {
       })
       if (state.destroyed || current !== generation) return null
       preparing = false
-      const response = await fetchImpl(config.verifyUrl, {
+      const response = await fetchImpl(verifyUrl, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -520,13 +526,15 @@ export function createWidget(target, options = {}) {
   }
 
   async function retry() {
-    const url = config.logoutUrl || deriveLogoutUrl(config.verifyUrl)
+    if (state.destroyed) return
+    const current = ++generation
+    const url = config.logoutUrl || deriveLogoutUrl(verifyUrl)
     try {
       await fetchImpl(url, { method: 'POST', credentials: 'include' })
     } catch {
       // logout мог не сработать — новый челлендж всё равно нужен
     }
-    await load()
+    if (current === generation) await load()
   }
 
   function destroy() {

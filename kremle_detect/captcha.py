@@ -666,11 +666,12 @@ class CaptchaEngine:
                 allow_images=self.questions_images,
                 mixed_ratio=self.mixed_ratio,
             )
-            for q in self.extra_questions:
-                entry = dict(q)
-                entry.setdefault('category', 'custom')
-                entry.setdefault('source_kind', 'own')
-                pool.append(entry)
+            if self.questions_source != "sdamgia":
+                for q in self.extra_questions:
+                    entry = dict(q)
+                    entry.setdefault('category', 'custom')
+                    entry.setdefault('source_kind', 'own')
+                    pool.append(entry)
 
         # questions_images=False: задания с рисунком не попадают в пул вовсе —
         # ни из банка, ни из extra_questions, ни в режиме only_extra. Фильтр

@@ -60,7 +60,8 @@ def setup_tracing(service_name: str = 'kremle-detect',
     """
     Подключить OTLP-экспортёры, если установлены SDK и экспортёр.
 
-    Возвращает ``True``, если трассировка включена. Отсутствие зависимостей —
+    Возвращает ``True`` только при установке нового экспортёра. Если приложение
+    уже настроило провайдер, оставляет его без изменений и возвращает ``False``. Отсутствие зависимостей —
     не ошибка: библиотека продолжает работать, просто без трейсов.
     """
     try:
@@ -84,13 +85,20 @@ def setup_tracing(service_name: str = 'kremle-detect',
     except ImportError:  # pragma: no cover - зависит от extras
         return False
 
-    provider = TracerProvider(resource=Resource.create({'service.name': service_name}))
-    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
-    trace.set_tracer_provider(provider)
+    if not isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider):
+        return False
 
-    if sample_ratio is not None:  # pragma: no cover - простой путь без сэмплера
-        from opentelemetry.sdk.trace.sampling import TraceIdRatioBased
-        provider.sampler = TraceIdRatioBased(sample_ratio)
+    from opentelemetry.sdk.trace.sampling import TraceIdRatioBased
+    provider = TracerProvider(
+        resource=Resource.create({'service.name': service_name}),
+        sampler=TraceIdRatioBased(sample_ratio) if sample_ratio is not None else None,
+    )
+    trace.set_tracer_provider(provider)
+    if trace.get_tracer_provider() is not provider:
+        # Another thread installed its provider while ours was being built.
+        provider.shutdown()
+        return False
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
     return True
 
 

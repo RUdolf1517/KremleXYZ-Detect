@@ -117,3 +117,49 @@ it('поздний ответ не заменяет новое задание', 
   expect(result.current.token).toBe('second')
   expect(result.current.answers).toEqual({ 0: 1 })
 })
+
+it.each([true, false])('stale failure before new response: %s', async first => {
+  let finish!: (response: Response) => void
+  let next!: (response: Response) => void
+  const send = vi.fn<typeof fetch>()
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    .mockReturnValueOnce(new Promise(resolve => { next = resolve }))
+  const { result } = renderHook(() => useKremle({ fetchImpl: send }))
+  act(() => { void result.current.reload() })
+  if (first) {
+    await act(async () => { finish(response({}, 500)) })
+    expect(result.current.loading).toBe(true)
+  }
+  await act(async () => { next(response(challenge)) })
+  act(() => result.current.setAnswer(0, 1))
+  if (!first) await act(async () => { finish(response({}, 500)) })
+  expect(result.current).toMatchObject({ error: null, token: 'first', answers: { 0: 1 }, loading: false })
+})
+
+it('keeps radio groups independent after rerenders', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(response(challenge))
+  const pair = <><KremleChallenge fetchImpl={send} /><KremleChallenge fetchImpl={send} /></>
+  const { rerender } = render(pair)
+  await waitFor(() => expect(screen.getAllByLabelText('4')).toHaveLength(2))
+  for (const input of screen.getAllByLabelText('4')) fireEvent.click(input)
+  rerender(pair)
+  expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(2)
+  for (const button of screen.getAllByText('[ отправить ]')) fireEvent.click(button)
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(4))
+  for (const [, init] of send.mock.calls.slice(2)) expect(JSON.parse(String(init?.body)).answers).toEqual({ 0: 0 })
+})
+
+it.each(['/', ''])('uses server routes with suffix "%s"', async suffix => {
+  const send = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({ pending: true, challenge_url: '/app/challenge' + suffix }))
+    .mockResolvedValueOnce(response({ ...challenge, verify_url: '/app/verify' + suffix }))
+    .mockResolvedValueOnce(response({ passed: false, errors: 1, total: 1 }))
+    .mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(challenge))
+  render(<KremleOverlay fetchImpl={send} />)
+  await screen.findByLabelText('4')
+  answer()
+  fireEvent.click(await screen.findByRole('button', { name: /попробовать снова/ }))
+  await screen.findByLabelText('4')
+  await waitFor(() => expect(send.mock.calls.map(([url]) => url)).toEqual(['/kremle/status',
+    ...['challenge', 'verify', 'logout', 'challenge'].map(path => '/app/' + path + suffix)]))
+})

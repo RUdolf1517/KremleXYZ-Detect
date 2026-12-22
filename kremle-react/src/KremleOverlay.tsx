@@ -1,4 +1,5 @@
 import React, { CSSProperties, useCallback, useEffect, useRef, useState } from 'react'
+import { localRoute } from './route'
 import { KremleChallenge } from './KremleChallenge'
 import type { KremleChallengeProps, KremleResult } from './types'
 
@@ -60,6 +61,7 @@ export function KremleOverlay({
   className,
   ...challengeProps
 }: KremleOverlayProps) {
+  const [route, setRoute] = useState<string | undefined>(undefined)
   const [visible, setVisible] = useState(Boolean(forcedOpen))
   const [reason, setReason] = useState<string | null>(null)
   const dialog = useRef<HTMLDivElement>(null)
@@ -86,10 +88,11 @@ export function KremleOverlay({
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
         return response.json()
       })
-      .then((data: { pending?: boolean; verified?: boolean; reason?: string | null }) => {
+      .then((data: { challenge_url?: string; pending?: boolean; verified?: boolean; reason?: string | null }) => {
         if (cancelled) return
         // Статус недоступен или капча не нужна — молчим, страница важнее
         if (data && data.pending && !data.verified) {
+          setRoute(localRoute(data.challenge_url))
           setReason(data.reason || null)
           setVisible(true)
         }
@@ -144,6 +147,7 @@ export function KremleOverlay({
       >
         <KremleChallenge
           {...challengeProps}
+          challengeUrl={challengeProps.challengeUrl ?? route}
           className={className}
           fetchImpl={doFetch}
           redirectOnPass={false}

@@ -67,40 +67,46 @@ class TestSetupTracing:
             sys.modules, 'opentelemetry.exporter.otlp.proto.http.trace_exporter', None)
         assert telemetry.setup_tracing(endpoint='http://localhost:4318') is False
 
-    def test_with_endpoint_configures_provider(self, monkeypatch):
+    @pytest.mark.parametrize("existing", [True, False])
+    def test_provider_in_fresh_process(self, existing):
+        import subprocess
+        import sys
+
         pytest.importorskip('opentelemetry.sdk')
         pytest.importorskip('opentelemetry.exporter.otlp.proto.http.trace_exporter')
-        from opentelemetry import trace
+        code = """
+import os
+import sys
+from unittest.mock import patch
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from kremle_detect import telemetry
 
-        installed = {}
-        monkeypatch.setattr(trace, 'set_tracer_provider',
-                            lambda provider: installed.setdefault('provider', provider))
-        assert telemetry.setup_tracing(service_name='kremle-test',
-                                       endpoint='http://localhost:4318') is True
-        provider = installed['provider']
-        assert provider is not None
-        # ресурс сервиса виден в бэкенде — иначе трейсы не с чем соотнести
-        assert provider.resource.attributes['service.name'] == 'kremle-test'
-
-    def test_sample_ratio_is_applied(self, monkeypatch):
-        pytest.importorskip('opentelemetry.sdk')
-        pytest.importorskip('opentelemetry.exporter.otlp.proto.http.trace_exporter')
-        from opentelemetry import trace
-        from opentelemetry.sdk.trace.sampling import TraceIdRatioBased
-
-        monkeypatch.setattr(trace, 'set_tracer_provider', lambda provider: None)
-        assert telemetry.setup_tracing(endpoint='http://localhost:4318',
-                                       sample_ratio=0.25) is True
-        assert TraceIdRatioBased is not None  # ветка выполнена без исключения
-
-    def test_env_endpoint_is_used(self, monkeypatch):
-        pytest.importorskip('opentelemetry.sdk')
-        pytest.importorskip('opentelemetry.exporter.otlp.proto.http.trace_exporter')
-        from opentelemetry import trace
-
-        monkeypatch.setattr(trace, 'set_tracer_provider', lambda provider: None)
-        monkeypatch.setenv('KREMLE_OTEL_ENDPOINT', 'http://localhost:4318')
-        assert telemetry.configure_from_env()['tracing'] is True
+existing = sys.argv[1] == 'True'
+if existing:
+    host = TracerProvider()
+    trace.set_tracer_provider(host)
+os.environ['KREMLE_OTEL_ENDPOINT'] = 'http://localhost:4318'
+exporter = InMemorySpanExporter()
+with patch('opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter',
+           return_value=exporter) as factory:
+    assert telemetry.setup_tracing('test', sample_ratio=1.0) is (not existing)
+    provider = trace.get_tracer_provider()
+    assert telemetry.configure_from_env()['tracing'] is False
+    assert trace.get_tracer_provider() is provider
+    assert factory.call_count == int(not existing)
+    if existing:
+        assert provider is host
+    else:
+        assert provider.resource.attributes['service.name'] == 'test'
+        assert provider.sampler.rate == 1.0
+    with telemetry.span('probe'):
+        pass
+    provider.force_flush()
+    assert [s.name for s in exporter.get_finished_spans()] == ([] if existing else ['probe'])
+"""
+        subprocess.run([sys.executable, '-c', code, str(existing)], check=True, timeout=30)
 
 
 class TestJsonLogs:

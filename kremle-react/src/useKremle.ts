@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { localRoute } from './route'
 import { collectFingerprint } from './fingerprint'
 import type {
   HoneypotValues,
@@ -11,7 +12,7 @@ import type {
 } from './types'
 
 function deriveLogoutUrl(verifyUrl: string): string {
-  return verifyUrl.replace(/\/verify\/?$/, '/logout')
+  return verifyUrl.replace(/\/verify(\/?)(?=[?#]|$)/, '/logout$1')
 }
 
 /**
@@ -23,7 +24,7 @@ function deriveLogoutUrl(verifyUrl: string): string {
 export function useKremle({
   fetchImpl,
   challengeUrl = '/kremle/challenge',
-  verifyUrl = '/kremle/verify',
+  verifyUrl: explicitVerifyUrl,
   logoutUrl,
   autoReloadOnExpired = true,
   fingerprint: fingerprintFn,
@@ -40,6 +41,8 @@ export function useKremle({
   const [result, setResult] = useState<KremleResult | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const [route, setRoute] = useState<string | undefined>(undefined)
+  const verifyUrl = explicitVerifyUrl ?? route ?? '/kremle/verify'
   const generation = useRef(0)
   const activeToken = useRef('')
   const transport = useRef(fetchImpl)
@@ -88,6 +91,7 @@ export function useKremle({
       if (!Array.isArray(data?.questions) || !data.questions.length || !data.token) {
         throw new Error('Нет доступных вопросов')
       }
+      setRoute(localRoute(data.verify_url))
       activeToken.current = data.token
       setQuestions(data.questions)
       setSources(data.sources ?? [])
@@ -148,7 +152,7 @@ export function useKremle({
   )
 
   const retry = useCallback(async () => {
-    const current = generation.current
+    const current = ++generation.current
     activeToken.current = ''
     const url = logoutUrl ?? deriveLogoutUrl(verifyUrl)
     try {

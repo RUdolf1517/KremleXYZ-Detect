@@ -106,3 +106,97 @@ it('сбой проверки допускает повтор с теми же �
   await widget.submit()
   expect(widget.getState().result.passed).toBe(true)
 })
+
+const reply = body => ({ ok: true, json: async () => body })
+const task = { token: 'new', questions: [{ q: 'q', opts: ['a', 'b'] }] }
+
+it.each(['first', 'last', 'error'])('reload wins over stale request: %s', async mode => {
+  let finish, next
+  const fetch = vi.fn()
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    .mockReturnValueOnce(new Promise(resolve => { next = resolve }))
+  await start({ fetch })
+  const pending = widget.reload()
+  const old = () => finish(mode === 'error' ? { ok: false, status: 500 } : reply({ ...task, token: 'old' }))
+  if (mode === 'first') {
+    old()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(widget.getState().loading).toBe(true)
+  }
+  next(reply(task))
+  await pending
+  host.querySelector('input[type=radio]').click()
+  if (mode !== 'first') old()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(widget.getState()).toMatchObject({ token: 'new', answers: { 0: 0 }, error: null, loading: false })
+})
+
+it('isolates radios across widgets', async () => {
+  await start()
+  const sibling = document.body.appendChild(document.createElement('div'))
+  const other = mount(sibling, { fetch: server.fetchImpl })
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    for (const root of [host, sibling]) root.querySelector('input[type=radio]').click()
+    expect(document.querySelectorAll('input[type=radio]:checked')).toHaveLength(2)
+    for (const item of [widget, other]) expect(item.getState().answers).toEqual({ 0: 0 })
+  } finally {
+    other.destroy()
+    sibling.remove()
+  }
+})
+
+it('only releases its own scroll lock, respects manual open', async () => {
+  document.body.style.overflow = 'scroll'
+  const fetch = vi.fn(server.fetchImpl).mockResolvedValueOnce(reply({ pending: true }))
+  const guard = guardOverlay({ autoCheck: false, fetch })
+  guardOverlay({ autoCheck: false }).destroy()
+  expect(document.body.style.overflow).toBe('scroll')
+  await guard.check()
+  expect(guard.getState().open).toBe(true)
+  await guard.check()
+  expect(guard.getState().open).toBe(false)
+  expect(document.body.style.overflow).toBe('scroll')
+  guard.open()
+  await guard.check()
+  expect(guard.getState().open).toBe(true)
+  guard.close()
+  document.body.style.overflow = 'auto'
+  guard.close()
+  guard.destroy()
+  expect(document.body.style.overflow).toBe('auto')
+  document.body.style.overflow = ''
+})
+
+it.each(['/', ''])('uses server routes with suffix "%s"', async suffix => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(reply({ pending: true, challenge_url: '/app/challenge' + suffix }))
+    .mockResolvedValueOnce(reply({ ...task, verify_url: '/app/verify' + suffix }))
+    .mockResolvedValueOnce(reply({ passed: false, errors: 1, total: 1 }))
+    .mockResolvedValueOnce(reply({})).mockResolvedValueOnce(reply(task))
+  const guard = guardOverlay({ autoCheck: false, fetch })
+  try {
+    await guard.check()
+    await vi.advanceTimersByTimeAsync(0)
+    guard.element.querySelector('input[type=radio]').click()
+    guard.element.querySelector('button').click()
+    await vi.advanceTimersByTimeAsync(0)
+    guard.element.querySelector('button').click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/kremle/status',
+      ...['challenge', 'verify', 'logout', 'challenge'].map(path => '/app/' + path + suffix)])
+  } finally {
+    guard.destroy()
+  }
+})
+
+it('retains the lock until both overlays close', async () => {
+  const guards = [1, 2].map(() => guardOverlay({ autoCheck: false, fetch: server.fetchImpl }))
+  document.body.style.overflow = 'auto'
+  guards.forEach(guard => guard.open())
+  guards[0].destroy()
+  expect(document.body.style.overflow).toBe('hidden')
+  guards[1].destroy()
+  expect(document.body.style.overflow).toBe('auto')
+  document.body.style.overflow = ''
+})

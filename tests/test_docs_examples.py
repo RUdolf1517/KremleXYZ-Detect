@@ -29,3 +29,23 @@ def test_on_detect_example(page, monkeypatch, caplog):
         response = app.test_client().get('/example', headers={'User-Agent': 'YaBrowser/24.1'})
     assert response.status_code == 302
     assert 'Сигнал yandex_browser от 127.0.0.1 на /example' in caplog.text
+
+
+@pytest.mark.parametrize('page', ['integrations/fastapi.md', 'operations.md'])
+def test_fastapi_storage_example(page, monkeypatch):
+    pytest.importorskip('fastapi')
+    fakeredis = pytest.importorskip('fakeredis')
+    monkeypatch.setenv('KREMLE_SECRET', 'example-test')
+    monkeypatch.setattr('redis.from_url', lambda url: fakeredis.FakeRedis())
+    env = example(page, 'storage=storage, async_offload=True')
+    store = env['kremle'].engine.storage
+    assert store is env['storage']
+    store.set('example', {'ok': True}, ttl=60)
+    assert store.get('example') == {'ok': True}
+
+
+def test_async_examples(monkeypatch):
+    fake = pytest.importorskip('fakeredis.aioredis')
+    monkeypatch.setattr('redis.asyncio.from_url', lambda *a, **kw: fake.FakeRedis())
+    example('operations.md', 'storage = AsyncRedisStorage(')
+    example('operations.md', 'storage = AsyncStorageAdapter(')

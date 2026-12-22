@@ -10,7 +10,7 @@
 
 [![license](https://img.shields.io/badge/license-MIT-0b3d91?style=flat-square)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square)](pyproject.toml)
-[![version](https://img.shields.io/badge/version-2.14.2-111111?style=flat-square)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-2.15.0-111111?style=flat-square)](CHANGELOG.md)
 [Результаты тестов в GitHub Actions](https://github.com/RUdolf1517/KremleXYZ-Detect/actions/workflows/ci.yml)
 [![security](https://img.shields.io/badge/security-policy-0b3d91?style=flat-square)](SECURITY.md)
 
@@ -174,6 +174,7 @@ KremleFlask(app, question_count=15, max_errors=3)
 - **2.12** — эксплуатация: health со свежестью кеша *(сдано)*, адаптивная сложность *(сдано)*, долг капчи для реферера *(сдано)*, mypy и гейт покрытия *(сдано)*, OpenTelemetry *(сдано)*, нагрузочный смоук *(сдано)*;
 - **2.13** — капча поверх страницы: `overlay` во всех интеграциях, окно в виджете и React *(сдано)*;
 - **2.14** — аудит ядра (восемь багов с тестами), опс-роуты за токеном, устаревания кодом, нагрузка на Redis *(сдано)*;
+- **2.15** — выбор вопросов, независимые формы капчи, маршруты Django и точный учёт проверок в нагрузочном тесте;
 - **3.0** — платформа: plugin API источников, нативный async-движок, `VerifyResult`, миграция Redis.
 
 Подробно, с приёмкой по каждому пункту — [ROADMAP.md](ROADMAP.md).

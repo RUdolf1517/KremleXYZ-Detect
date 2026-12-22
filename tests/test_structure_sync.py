@@ -119,3 +119,12 @@ def test_structure_mentions_security_helpers():
     assert 'заголовк' in line.lower() or 'безопасн' in line.lower(), (
         'в STRUCTURE.md _common.py описан без учёта заголовков безопасности'
     )
+
+
+def test_release_metadata_matches_packages():
+    for package in ('kremle-react', 'kremle-widget'):
+        lock = json.loads(_read(f'{package}/package-lock.json'))
+        assert lock['version'] == lock['packages']['']['version'] == __version__
+    versions = re.findall(r'^## \[(\d+\.\d+\.\d+)\]', _read('CHANGELOG.md'), re.M)
+    assert versions[0] == __version__
+    assert versions.count(__version__) == 1

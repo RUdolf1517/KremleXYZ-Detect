@@ -231,7 +231,7 @@ mkdocs build --strict   # проверка ссылок, как в CI
 - **[Rudolf Zinovev (@RUdolf1517)](https://github.com/RUdolf1517)** — автор проекта. Разрабатывает ядро и интеграции, проверяет PR и выпускает релизы.
 - **[@jay23606](https://github.com/jay23606)** — исправил пробную синхронизацию вопросов и обновление рисунков в браузере и локальном кеше.
 
-**ИИ-помощники** — OpenAI Codex (в проекте «Астра-6» и «СО-6Л»),
+**ИИ-помощники** — OpenAI Codex (GPT-6),
 Claude Opus 4.6, Claude Sonnet 4.6, [arena-agent](https://github.com/arena-agent) и PR-AI.
 За обновлениями зависимостей следит [Dependabot](https://github.com/apps/dependabot).
 

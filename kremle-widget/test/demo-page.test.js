@@ -77,7 +77,7 @@ describe('docs/demo.html', () => {
     // выбираем правильный вариант в каждом вопросе (демо знает их у себя)
     const correct = window.__demoQuestions.map((question) => question._correct)
     correct.forEach((optionIndex, questionIndex) => {
-      const inputs = document.querySelectorAll(`input[name=kremle-q${questionIndex}]`)
+      const inputs = document.querySelectorAll(`input[name$="-q${questionIndex}"]`)
       inputs[optionIndex].click()
     })
     document.querySelector('.kremle-submit').click()

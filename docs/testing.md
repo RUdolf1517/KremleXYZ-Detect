@@ -4,22 +4,30 @@
 > наполовину, а падает целиком.»
 
 ```bash
-python -m pytest tests/ -q      # 893 passed, 17 skipped
+python -m pip install -e ".[all,test]"
+# Быстрый прогон без живого Redis
+python -m pytest tests/ -q -rs -m "not redis"
+# Полный прогон CI на Python 3.12 с отдельной тестовой базой Redis
+export KREMLE_TEST_REDIS_URL=redis://localhost:6379/15
+python -m pytest tests/ -q -rs --cov=kremle_detect --cov-report=json --cov-fail-under=85
+python scripts/coverage_gate.py
 ```
 
 Покрыто: детекция, ядро капчи, валидация настроек, одноразовые токены, rate limit,
 резолвинг IP, политика сегментов и `sample_rate`, метрики и health, TTL «пройдено»,
 провайдер «Решу ЕГЭ» (разбор HTML, дистракторы, кеш, fallback), Flask/Django/FastAPI
 (JSON-гард и разбор `Accept`, monitor, ops-роуты, logout), `AsyncRedisStorage` /
-`AsyncStorageAdapter` на фейковом клиенте и CLI вопросов. Coverage — 94 %, порог в
-CI — 85 %; кроме общего порога есть свой у каждого тяжёлого модуля (см. ниже).
+`AsyncStorageAdapter` на фейковом клиенте и CLI вопросов. Количество пройденных и пропущенных тестов смотрите
+в [журнале CI для нужного коммита](https://github.com/RUdolf1517/KremleXYZ-Detect/actions/workflows/ci.yml).
+Первый порог pytest-cov составляет 85 %. Затем скрипт читает свежий
+`coverage.json` и требует 90 % в целом и 95–100 % для отдельных модулей
+по настройкам `[tool.kremle.coverage]` в `pyproject.toml`.
 
 ```bash
-cd kremle-react && npm test && npm run typecheck && npm run build   # 27 тестов + сборка
-cd kremle-widget && npm test && npm run build                      # 23 теста + IIFE-сборка
+(cd kremle-react && npm ci && npm test && npm run typecheck && npm run build)
+(cd kremle-widget && npm ci && npm test && npm run build)
 ruff check .                                                        # линтер
 mypy kremle_detect                                                   # типы
-python scripts/coverage_gate.py                                      # пороги по модулям
 ```
 
 ## Отдельные наборы
@@ -34,18 +42,24 @@ KREMLE_TEST_REDIS_FAKE=1 pytest -m redis
 # e2e на настоящем HTTP-сервере (uvicorn в потоке, реальные куки)
 pytest tests/test_e2e.py
 
-# нагрузочный смоук (нужен `kremle-detect serve`)
-python scripts/loadtest.py -n 500 -c 20
+# Для локального замера демо повышает лимит неудачных ответов до 1000.
+KREMLE_DEMO_LOADTEST=1 kremle-detect serve &
+python scripts/loadtest.py -n 300 -c 20
 
 # то же, но на настоящем Redis: хранилище задаётся у сервера, не у скрипта
-KREMLE_REDIS_URL=redis://localhost:6379/0 kremle-detect serve --port 8001 &
+KREMLE_DEMO_LOADTEST=1 KREMLE_REDIS_URL=redis://localhost:6379/0 kremle-detect serve --port 8001 &
 python scripts/loadtest.py --url http://127.0.0.1:8001 --label redis
 ```
+
+В JSON поле `statuses` содержит коды HTTP, а `outcomes` разделяет сетевые ошибки,
+неожиданные статусы, ограничения и оценённые попытки (`evaluated`).
+Для сценария `yandex` ожидается 403. Ошибки дают ненулевой код выхода.
+Задержки и RPS учитывают все попытки, поэтому проверяйте число ошибок.
 
 ## Что гоняет CI
 
 Python 3.9–3.13 с сервисом Redis (и **падает**, если Redis-тесты молча
-скипнулись), порог покрытия 85 % плюс пороги по модулям, `mypy` на всей
+скипнулись), оба этапа проверки покрытия, `mypy` на всей
 библиотеке, сборку wheel с проверкой содержимого, `pip-audit`/`npm audit`, тесты
 и сборку React-пакета, `mkdocs build --strict`, а также неблокирующий
 нагрузочный смоук в двух прогонах — на памяти и на настоящем Redis

@@ -128,6 +128,7 @@ def mix_questions(
     count: Optional[int],
     ratio: float = DEFAULT_MIXED_RATIO,
     rng: Optional[random.Random] = None,
+    shuffle: bool = True,
 ) -> List[dict]:
     """
     Собрать челлендж из двух источников в заданной пропорции.
@@ -135,13 +136,17 @@ def mix_questions(
     Если одного источника не хватает (пуст кеш портала, кончились свои
     вопросы), добор идёт из другого — лучше челлендж целиком, чем половина.
 
+    При ``shuffle=False`` состав и порядок детерминированы: берутся первые
+    задания каждого пула в исходном порядке, без вызовов RNG.
+
     Пример:
         mix_questions(own=мои, portal=портал, count=15, ratio=0.5)
     """
-    rng = rng or random.Random()
     own_pool, portal_pool = list(own_pool), list(portal_pool)
-    rng.shuffle(own_pool)
-    rng.shuffle(portal_pool)
+    if shuffle:
+        rng = rng or random.Random()
+        rng.shuffle(own_pool)
+        rng.shuffle(portal_pool)
     if count is None:
         return _mark_source(own_pool, 'own') + _mark_source(portal_pool, 'sdamgia')
 
@@ -160,7 +165,9 @@ def mix_questions(
 
     mixed = _mark_source(own_pool[:want_own], 'own')
     mixed += _mark_source(portal_pool[:want_portal], 'sdamgia')
-    rng.shuffle(mixed)
+    if shuffle:
+        assert rng is not None
+        rng.shuffle(mixed)
     return mixed
 
 
@@ -242,7 +249,7 @@ def get_questions(
         own = _builtin_pool(cats)
         if not allow_images:
             own = [q for q in own if not q.get('images')]
-        return mix_questions(own, cached, count, ratio)
+        return mix_questions(own, cached, count, ratio, shuffle=shuffle)
 
     pool: List[dict] = list(cached) if source != 'own' else []
     if pool:
@@ -292,6 +299,11 @@ def questions_health(
         ``categories``, ``age_hours``, ``stale``, ``stale_after_hours``,
         ``reason`` (``None``/``no_cache``/``stale_cache``).
 
+        ``count`` — размер банка до ротации и ограничения числа заданий: повторы
+        (с учётом регистра, пробелов и перестановки вариантов) схлопнуты,
+        картинки отфильтрованы так же, как у движка. ``own`` и ``cached`` —
+        информационные поля по источникам, без дедупликации.
+
     Пример:
         health = questions_health(['math'], source='own+sdamgia')
         if health['reason'] == 'stale_cache':
@@ -305,9 +317,10 @@ def questions_health(
         # extra_questions без questions_images в капчу не попадает.
         extra = [q for q in extra if not q.get('images')]
 
-    own = _builtin_pool(cats) + extra
+    builtin = _builtin_pool(cats)
     if not allow_images:
-        own = [q for q in own if not q.get('images')]
+        builtin = [q for q in builtin if not q.get('images')]
+    own_count = len(builtin) + len(extra)
 
     cached: List[dict] = []
     ages: List[float] = []
@@ -339,21 +352,30 @@ def questions_health(
         # а в sdamgia/own+sdamgia это потеря половины банка.
         reason = 'no_cache'
 
+    # count — тот же набор, что движок собирает перед ротацией и ограничением
+    # размера (CaptchaEngine._create_challenge): задания источника, затем
+    # отфильтрованные extra_questions (кроме sdamgia), затем схлопывание дублей.
+    # Импорт здесь: captcha.py импортирует этот модуль, а дедуп один на оба.
+    from ..captcha import _dedupe_questions
+
     if only_extra:
-        count = len(extra)
-    elif source == 'sdamgia':
-        count = len(cached)
-    elif source == 'auto' and cached:
-        count = len(cached) + len(extra)
-    elif source == 'own':
-        count = len(own)
+        pool = list(extra)
     else:
-        count = len(own) + len(cached)
+        if source == 'sdamgia':
+            base = list(cached)
+        elif source == 'auto':
+            base = list(cached) or builtin
+        elif source == 'own':
+            base = builtin
+        else:
+            base = builtin + cached
+        pool = base if source == "sdamgia" else base + extra
+    count = len(_dedupe_questions(pool))
 
     return {
         'source': source,
         'count': count,
-        'own': len(extra) if only_extra else len(own),
+        'own': len(extra) if only_extra else own_count,
         'cached': len(cached),
         'categories': cats,
         'age_hours': age_hours,

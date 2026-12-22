@@ -33,7 +33,13 @@ function collectFingerprint(honeypot = {}) {
   return fp;
 }
 
+// src/route.js
+function localRoute(value) {
+  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") && !/[\\\x00-\x1f\x7f]/.test(value) ? value : void 0;
+}
+
 // src/widget.js
+var nextWidget = 0;
 var STYLE = {
   root: {
     fontFamily: "monospace",
@@ -152,7 +158,7 @@ function formatLeft(seconds) {
   return `${minutes}:${rest < 10 ? "0" : ""}${rest}`;
 }
 function deriveLogoutUrl(verifyUrl) {
-  return String(verifyUrl).replace(/\/verify\/?$/, "/logout");
+  return String(verifyUrl).replace(/\/verify(\/?)(?=[?#]|$)/, "/logout$1");
 }
 function resultMessage(result) {
   if (!result) return "";
@@ -168,6 +174,8 @@ function resultMessage(result) {
 }
 function createWidget(target, options = {}) {
   const config = { ...DEFAULTS, ...options };
+  const group = ++nextWidget;
+  let verifyUrl = config.verifyUrl;
   const host = typeof target === "string" ? document.querySelector(target) : target;
   if (!host) {
     throw new Error(`kremle-widget: \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D \u044D\u043B\u0435\u043C\u0435\u043D\u0442 ${String(target)}`);
@@ -325,7 +333,7 @@ function createWidget(target, options = {}) {
       const input = node("input", STYLE.radio);
       input.type = "radio";
       input.disabled = state.submitting;
-      input.name = `kremle-q${index}`;
+      input.name = `kremle-${group}-q${index}`;
       input.value = String(optionIndex);
       input.checked = state.answers[String(index)] === optionIndex;
       const text = node("span", null, option);
@@ -354,6 +362,7 @@ function createWidget(target, options = {}) {
     return state.questions.length > 0 && state.questions.every((_, index) => state.answers[String(index)] !== void 0);
   }
   async function load() {
+    var _a, _b;
     if (state.destroyed) return;
     const current = ++generation;
     stopTimer();
@@ -379,6 +388,7 @@ function createWidget(target, options = {}) {
       if (!Array.isArray(data.questions) || !data.questions.length || !data.token) {
         throw new Error(TEXT.noQuestions);
       }
+      verifyUrl = (_b = (_a = options.verifyUrl) != null ? _a : localRoute(data.verify_url)) != null ? _b : DEFAULTS.verifyUrl;
       state.questions = data.questions;
       state.token = data.token || "";
       state.sources = Array.isArray(data.sources) ? data.sources : [];
@@ -440,7 +450,7 @@ function createWidget(target, options = {}) {
       });
       if (state.destroyed || current !== generation) return null;
       preparing = false;
-      const response = await fetchImpl(config.verifyUrl, {
+      const response = await fetchImpl(verifyUrl, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -482,12 +492,14 @@ function createWidget(target, options = {}) {
     }
   }
   async function retry() {
-    const url = config.logoutUrl || deriveLogoutUrl(config.verifyUrl);
+    if (state.destroyed) return;
+    const current = ++generation;
+    const url = config.logoutUrl || deriveLogoutUrl(verifyUrl);
     try {
       await fetchImpl(url, { method: "POST", credentials: "include" });
     } catch (e) {
     }
-    await load();
+    if (current === generation) await load();
   }
   function destroy() {
     stopTimer();
@@ -550,10 +562,10 @@ var OVERLAY_STYLE = {
     boxShadow: "0 24px 80px rgba(0, 0, 0, 0.6)"
   }
 };
+var locks = /* @__PURE__ */ new WeakMap();
 var DEFAULTS2 = {
   statusUrl: "/kremle/status",
   challengeUrl: "/kremle/challenge",
-  verifyUrl: "/kremle/verify",
   title: "[ \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 ]",
   description: "\u0421\u0430\u0439\u0442 \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u0435\u0442, \u0447\u0442\u043E \u0437\u0430 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u043E\u043C \u0447\u0435\u043B\u043E\u0432\u0435\u043A. \u042D\u0442\u043E \u043D\u0435\u043D\u0430\u0434\u043E\u043B\u0433\u043E.",
   reloadOnPass: true,
@@ -588,7 +600,9 @@ function guardOverlay(options = {}) {
   let backdrop = null;
   let card = null;
   let widget = null;
-  let previousOverflow = "";
+  let scrollRoot = null;
+  let forced = false;
+  let checkId = 0;
   function build() {
     backdrop = element("div", OVERLAY_STYLE.backdrop);
     backdrop.className = "kremle-overlay";
@@ -602,9 +616,11 @@ function guardOverlay(options = {}) {
       if (event.target === backdrop) event.stopPropagation();
     });
     card.addEventListener("keydown", (event) => trapFocus(event));
-    (document.body || document.documentElement).appendChild(backdrop);
-    previousOverflow = document.body ? document.body.style.overflow : "";
-    if (document.body) document.body.style.overflow = "hidden";
+    scrollRoot = document.body || document.documentElement;
+    scrollRoot.appendChild(backdrop);
+    const lock = locks.get(scrollRoot) || { count: 0, previous: scrollRoot.style.overflow };
+    if (lock.count++ === 0) scrollRoot.style.overflow = "hidden";
+    locks.set(scrollRoot, lock);
   }
   function trapFocus(event) {
     if (event.key !== "Tab") return;
@@ -621,11 +637,17 @@ function guardOverlay(options = {}) {
     }
   }
   function open() {
+    forced = true;
+    show();
+  }
+  function show(route) {
+    var _a, _b;
     if (state.destroyed || state.open) return;
     state.open = true;
     build();
     widget = createWidget(card, {
-      challengeUrl: config.challengeUrl,
+      challengeUrl: (_b = (_a = options.challengeUrl) != null ? _a : route) != null ? _b : DEFAULTS2.challengeUrl,
+      logoutUrl: config.logoutUrl,
       verifyUrl: config.verifyUrl,
       title: config.title,
       description: config.description,
@@ -643,6 +665,8 @@ function guardOverlay(options = {}) {
     card.focus();
   }
   function solved(result) {
+    checkId++;
+    state.checking = false;
     state.solved = true;
     state.pending = false;
     if (config.onSolved) config.onSolved(result);
@@ -652,6 +676,8 @@ function guardOverlay(options = {}) {
     }
   }
   function close() {
+    forced = false;
+    if (!state.open) return;
     if (widget) {
       widget.destroy();
       widget = null;
@@ -660,10 +686,16 @@ function guardOverlay(options = {}) {
     backdrop = null;
     card = null;
     state.open = false;
-    if (document.body) document.body.style.overflow = previousOverflow;
+    const lock = locks.get(scrollRoot);
+    if (--lock.count === 0) {
+      if (scrollRoot.style.overflow === "hidden") scrollRoot.style.overflow = lock.previous;
+      locks.delete(scrollRoot);
+    }
+    scrollRoot = null;
   }
   async function check() {
     if (state.destroyed) return null;
+    const id = ++checkId;
     state.checking = true;
     state.error = null;
     try {
@@ -673,17 +705,20 @@ function guardOverlay(options = {}) {
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
-      if (state.destroyed) return data;
+      if (state.destroyed || id !== checkId) return data;
       state.pending = Boolean(data && data.pending) && !data.verified;
       state.reason = data && data.reason || null;
-      if (state.pending) open();
+      state.solved = Boolean(data == null ? void 0 : data.verified);
+      if (state.pending) show(localRoute(data.challenge_url));
+      else if (!forced) close();
       return data;
     } catch (e) {
+      if (state.destroyed || id !== checkId) return null;
       state.error = e && e.message ? e.message : "status unavailable";
       if (config.onError) config.onError(state.error);
       return null;
     } finally {
-      state.checking = false;
+      if (id === checkId) state.checking = false;
     }
   }
   function destroy() {

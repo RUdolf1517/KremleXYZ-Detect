@@ -90,14 +90,36 @@ class TestScenarios:
                     'token': 'tok', 'questions': [{'opts': ['a', 'b']}, {'opts': ['c']}],
                 }).encode()
             seen.update(data)
-            return 200, b'{"passed": false}'
+            return 200, b'{"passed": false, "total": 2, "errors": 2}'
 
         monkeypatch.setattr(loadtest, 'http', fake_http)
-        assert loadtest.scenario_full_captcha('http://x')() == 200
+        assert loadtest.scenario_full_captcha('http://x')() == (200, 'evaluated')
 
         assert seen['token'] == 'tok'
         assert set(seen['answers']) == {'0', '1'}
 
     def test_bad_challenge_json_is_an_error(self, loadtest, monkeypatch):
         monkeypatch.setattr(loadtest, 'http', lambda *a, **kw: (200, 'не json'.encode()))
-        assert loadtest.scenario_full_captcha('http://x')() == 0
+        assert loadtest.scenario_full_captcha('http://x')() == (200, 'invalid_response')
+
+
+@pytest.mark.parametrize('name,status,outcome', [
+    ('normal', 500, 'unexpected_status'), ('yandex', 403, 'ok'),
+    ('verify', 429, 'rate_limited'), ('verify', 200, 'rate_limited'),
+    ('normal', 0, 'network'),
+])
+def test_summary(loadtest, monkeypatch, tmp_path, name, status, outcome):
+    def fake_http(method, url, **kwargs):
+        if url.endswith('/health'):
+            return 200, b'{}'
+        if url.endswith('/challenge'):
+            return 200, b'{"questions":[{"opts":["a","b"]}],"token":"x"}'
+        return status, b'{"error":"rate_limited"}'
+
+    monkeypatch.setattr(loadtest, 'http', fake_http)
+    out = tmp_path / 'result.json'
+    assert loadtest.main(['-n', '3', '--endpoint', name, '--json-out', str(out)]) == int(outcome != 'ok')
+    row = json.loads(out.read_text())[name]
+    assert row['statuses'] == {str(status): 3}
+    assert row['outcomes'] == {outcome: 3}
+    assert row['errors'] == (0 if outcome == 'ok' else 3)

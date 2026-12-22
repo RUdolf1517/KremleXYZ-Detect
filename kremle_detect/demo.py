@@ -132,6 +132,7 @@ def build_app(policy: Optional[dict] = None,
         verified_ttl=300,
         # демо не должно упираться в лимит выдачи при нагрузочном смоуке
         challenge_rate_limit=1000,
+        rate_limit=1000 if _env_flag('KREMLE_DEMO_LOADTEST') else 10,
         questions_source=os.environ.get('KREMLE_QUESTIONS_SOURCE', 'auto'),
         mixed_ratio=float(os.environ.get('KREMLE_MIXED_RATIO', 0.5)),
         questions_images=questions_images,

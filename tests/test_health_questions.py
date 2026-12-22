@@ -153,6 +153,39 @@ class TestQuestionsHealth:
         assert health['count'] == 0
         assert health['own'] == 0
 
+    @pytest.mark.parametrize("images, cached, count", [(False, 4, 3), (True, 5, 5)])
+    def test_auto_count_matches_deduplicated_pool(self, cache_dir, images, cached, count):
+        # count — тот же набор, что движок собирает перед ротацией: повторы
+        # (регистр, пробелы, порядок вариантов) схлопнуты, картинки из кеша
+        # и свои задания фильтруются одинаково.
+        engine = CaptchaEngine(
+            categories=['math'], questions_source='auto', question_count=50, questions_images=images,
+            extra_questions=[
+                dict(CACHED_QUESTION, q='свой вопрос'),
+                dict(IMAGE_QUESTION, q='свой рисунок'),
+            ],
+            challenge_rate_limit=0,
+        )
+
+        # без кеша: встроенный банк и свои задания
+        health = engine.questions_health()
+        assert health['count'] == len(engine.create_challenge().questions)
+
+        write_sdamgia_cache(cache_dir, [
+            CACHED_QUESTION,
+            dict(CACHED_QUESTION, q='  СКОЛЬКО БУДЕТ   2 + 2?  '),
+            dict(CACHED_QUESTION, opts=['0', '22', '4', '5'], ans=2),
+            dict(CACHED_QUESTION, q='Сколько будет 3 + 3?', opts=['6', '7', '9', '8']),
+            IMAGE_QUESTION,
+        ])
+
+        health = engine.questions_health()
+        assert health['reason'] is None
+        # информационное поле по кешу не меняется: учтён режим рисунков,
+        # дубли в нём ещё есть — схлопываются только в count
+        assert health['cached'] == cached
+        assert health['count'] == len(engine.create_challenge().questions) == count
+
 
 class TestEngineHealth:
     def test_fully_filtered_bank_reports_zero_and_raises(self, cache_dir):
@@ -237,3 +270,30 @@ class TestHealthPayload:
         assert payload['status'] == 'degraded'
         assert payload['storage_ok'] is False
         assert payload['reasons'] == ['storage', 'questions:empty']
+
+
+@pytest.mark.parametrize('size', [0, 1, 3])
+@pytest.mark.parametrize('only_extra', [True, False])
+def test_portal_does_not_fill_from_own(cache_dir, size, only_extra):
+    if size:
+        write_sdamgia_cache(cache_dir, [dict(CACHED_QUESTION, q=str(i)) for i in range(size)])
+    engine = CaptchaEngine(categories=['math'], questions_source='sdamgia',
+                           question_count=2, max_errors=0, only_extra=only_extra,
+                           extra_questions=[dict(CACHED_QUESTION, q='own')])
+    assert engine.questions_health()['count'] == (1 if only_extra else size)
+    if not size and not only_extra:
+        with pytest.raises(NoQuestionsError):
+            engine.create_challenge()
+        return
+    questions = engine.create_challenge().questions
+    assert len(questions) == (1 if only_extra else min(size, 2))
+    assert {q['source_kind'] for q in questions} == ({'own'} if only_extra else {'sdamgia'})
+
+
+def test_auto_falls_back_when_only_images_are_cached(cache_dir):
+    engine = CaptchaEngine(categories=['math'], questions_source='auto',
+                           question_count=50, questions_images=False)
+    before = engine.questions_health()['count']
+    write_sdamgia_cache(cache_dir, [IMAGE_QUESTION])
+    assert engine.questions_health()['cached'] == 0
+    assert engine.questions_health()['count'] == len(engine.create_challenge().questions) == before

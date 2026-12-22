@@ -45,3 +45,20 @@ it.each(['offline', 'json', 'malformed', '503'])('повтор после сбо
     window.close()
   }
 })
+
+it.each(['/', ''])('HTML retry preserves suffix "%s"', suffix => {
+  const payload = { ...data, verify_url: '/app/verify' + suffix }
+  const dom = new JSDOM(html.replace('{{ questions_json }}', JSON.stringify(payload)), {
+    runScripts: 'outside-only', url: 'https://example.test/app/challenge',
+  })
+  const { window } = dom
+  try {
+    window.fetch = vi.fn(() => new Promise(() => {}))
+    window.eval(window.document.querySelector('script').textContent)
+    window.showResult({ passed: false, total: 1, errors: 1 })
+    window.document.querySelector('#ract button').click()
+    expect(window.fetch).toHaveBeenCalledWith('/app/logout' + suffix, { method: 'POST' })
+  } finally {
+    window.close()
+  }
+})

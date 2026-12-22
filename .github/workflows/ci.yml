@@ -170,6 +170,8 @@ jobs:
         run: test -f kremle_detect/py.typed || { echo "::error::нет py.typed"; exit 1; }
 
   loadtest:
+    env:
+      KREMLE_DEMO_LOADTEST: "1"
     # Нагрузочный смоук — не гейт, а измерение: числа печатаются в summary PR.
     # Числа на раннере шумные, поэтому падение джоба не блокирует мерж.
     #
@@ -250,16 +252,16 @@ jobs:
           runs = [('память', '/tmp/loadtest-memory.json'),
                   ('Redis', '/tmp/loadtest-redis.json')]
           print('### Нагрузочный смоук (демо, 300 запросов × 20 потоков)\n')
-          print('| хранилище | сценарий | rps | p50, ms | p95, ms | ошибок |')
-          print('|---|---|---|---|---|---|')
+          print('| хранилище | сценарий | rps | p50, ms | p95, ms | ошибок | HTTP | исходы |')
+          print('|---|---|---|---|---|---|---|---|')
           for label, path in runs:
               file = pathlib.Path(path)
               if not file.exists():
-                  print(f'| {label} | _замер не выполнен_ | | | | |')
+                  print(f'| {label} | _замер не выполнен_ | | | | | | |')
                   continue
               for name, row in json.loads(file.read_text()).items():
                   print(f"| {label} | {name} | {row['rps']} | {row['p50_ms']} | "
-                        f"{row['p95_ms']} | {row['errors']} |")
+                        f"{row['p95_ms']} | {row['errors']} | {row['statuses']} | {row['outcomes']} |")
           print('\n_Раннер GitHub шумный: важно не значение, а порядок величин._')
           print('_Разница между строками «память» и «Redis» — цена сети и '
                 'сериализации в хранилище, а не скорость капчи._')

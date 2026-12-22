@@ -235,7 +235,7 @@ var QUESTIONS = DATA.questions;
 var TOKEN = DATA.token;
 /* Порог ошибок от сервера: клиент не должен угадывать его сам (см. resultText) */
 var SERVER_MAX_ERRORS = (typeof DATA.max_errors === 'number') ? DATA.max_errors : null;
-var LOGOUT_URL = (DATA.verify_url || '/kremle/verify').replace(/verify\/?$/, 'logout');
+var LOGOUT_URL = (DATA.verify_url || '/kremle/verify').replace(/\/verify(\/?)(?=[?#]|$)/, '/logout$1');
 
 var CAT_LABELS = {
   math: 'математика',

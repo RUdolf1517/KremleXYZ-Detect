@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -262,6 +263,45 @@ def cmd_logs(args):
             extra = f"  причина: {ev.get('reason', '?')}"
 
         print(f'{dt}  {label}  {ip}{extra}')
+
+
+def _int_at_least(minimum: int):
+    """Тип для argparse: целое число не меньше ``minimum``."""
+    def parse(value: str) -> int:
+        try:
+            number = int(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError(
+                f'ожидается целое число не меньше {minimum}, получено {value!r}') from None
+        if number < minimum:
+            raise argparse.ArgumentTypeError(
+                f'допустимо целое число не меньше {minimum}, получено {number}')
+        return number
+    return parse
+
+
+def _float_in_range(minimum: float, maximum: float | None = None):
+    """Тип для argparse: конечное число в диапазоне [minimum, maximum] (или от minimum)."""
+    def parse(value: str) -> float:
+        try:
+            number = float(value)
+        except ValueError:
+            number = float('nan')
+        if not math.isfinite(number) or number < minimum or (maximum is not None and number > maximum):
+            bounds = (f'от {minimum:g} до {maximum:g}' if maximum is not None
+                      else f'не меньше {minimum:g}')
+            raise argparse.ArgumentTypeError(
+                f'допустимо конечное число {bounds}, получено {value!r}')
+        return number
+    return parse
+
+
+def _mib_size(value: str) -> float:
+    """Размер в МиБ: конечное неотрицательное число, которое переводится в байты без переполнения."""
+    number = _float_in_range(0.0)(value)
+    if not math.isfinite(number * 1024 * 1024):
+        raise argparse.ArgumentTypeError(f'размер слишком велик, получено {value!r}')
+    return number
 
 
 def cmd_questions(args):
@@ -563,15 +603,16 @@ def main():
     q_show.add_argument('--category', '-c',
                         choices=['math', 'physics', 'russian', 'literature'],
                         help='Категория вопросов')
-    q_show.add_argument('--count', '-n', type=int, default=5,
-                        help='Количество вопросов (по умолч. 5)')
+    q_show.add_argument('--count', '-n', type=_int_at_least(1), default=5,
+                        help='Количество вопросов (по умолч. 5, не меньше 1)')
     q_show.add_argument('--cache-dir', metavar='PATH', help='Каталог кеша вопросов')
     q_show.add_argument('--no-shuffle', action='store_true', help='Не перемешивать')
     q_show.add_argument('--source',
                         choices=['auto', 'own', 'builtin', 'sdamgia', 'own+sdamgia'],
                         default='auto',
                         help='Источник вопросов: auto, own (builtin), sdamgia, own+sdamgia')
-    q_show.add_argument('--mixed-ratio', type=float, default=0.5, metavar='0..1',
+    q_show.add_argument('--mixed-ratio', type=_float_in_range(0.0, 1.0), default=0.5,
+                        metavar='0..1',
                         help='Доля вопросов «Решу ЕГЭ» для own+sdamgia (по умолч. 0.5)')
     q_show.set_defaults(func=cmd_questions)
 
@@ -579,8 +620,8 @@ def main():
     q_sync.add_argument('--category', '-c',
                         choices=['math', 'physics', 'russian', 'literature'],
                         help='Только одна категория (по умолч. все)')
-    q_sync.add_argument('--limit', '-n', type=int, default=60,
-                        help='Сколько вопросов на категорию (по умолч. 60)')
+    q_sync.add_argument('--limit', '-n', type=_int_at_least(1), default=60,
+                        help='Сколько вопросов на категорию (по умолч. 60, не меньше 1)')
     q_sync.add_argument('--cache-dir', metavar='PATH', help='Каталог кеша')
     q_sync.add_argument('--ids', metavar='ID[,ID...]',
                         help='Конкретные id заданий вместо поиска по каталогу')
@@ -611,7 +652,7 @@ def main():
     q_images = q_sub.add_parser('images', help='Кеш рисунков: размер и чистка')
     q_images.add_argument('--cache-dir', metavar='PATH', help='Каталог кеша')
     q_images_group = q_images.add_mutually_exclusive_group()
-    q_images_group.add_argument('--prune', type=float, metavar='МИБ',
+    q_images_group.add_argument('--prune', type=_mib_size, metavar='МИБ',
                                 help='Удалить самые старые рисунки, пока кеш не станет '
                                      'не больше указанного размера')
     q_images_group.add_argument('--clear', action='store_true',
@@ -623,7 +664,7 @@ def main():
     p_q.add_argument('--category', '-c', dest='legacy_category',
                      choices=['math', 'physics', 'russian', 'literature'],
                      help=argparse.SUPPRESS)
-    p_q.add_argument('--count', '-n', type=int, dest='legacy_count',
+    p_q.add_argument('--count', '-n', type=_int_at_least(1), dest='legacy_count',
                      help=argparse.SUPPRESS)
     p_q.add_argument('--no-shuffle', action='store_true', dest='legacy_no_shuffle',
                      help=argparse.SUPPRESS)

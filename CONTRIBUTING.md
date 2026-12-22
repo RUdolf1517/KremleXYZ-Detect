@@ -195,12 +195,15 @@ python scripts/coverage_gate.py
 (cd kremle-widget && npm ci && npm test && npm run build && node scripts/check-dist.mjs)
 ```
 
-Если сборка виджета изменилась, обновите файлы в Python-пакете и включите
-их в тот же PR. CI сверяет их с результатом сборки.
+Если сборка виджета изменилась, обновите Python-пакет и копию для демо
+на GitHub Pages из одного каталога `dist`. Проверьте совпадение файлов
+и включите оба пути в тот же PR.
 
 ```bash
 cp kremle-widget/dist/kremle-widget.{js,min.js,mjs} kremle_detect/static/widget/
-git diff --stat -- kremle_detect/static/widget/
+cp kremle-widget/dist/kremle-widget.min.js docs/assets/kremle-widget.min.js
+python -m pytest -q tests/test_widget.py::TestStaticDemo::test_demo_bundle_exists_and_matches_package
+git diff --stat -- kremle_detect/static/widget/ docs/assets/kremle-widget.min.js
 ```
 
 <a id="checklist"></a>

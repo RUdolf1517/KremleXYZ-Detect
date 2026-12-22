@@ -74,6 +74,7 @@ KremleXYZ-Detect/
 │   ├── test_django_ops.py           Паритет Django
 │   ├── test_storage_async.py        AsyncRedisStorage на фейковом клиенте
 │   ├── test_cli_questions.py        show / sync / cache
+│   ├── test_docker_edge.py          Публикация edge при параллельных сборках
 │   ├── test_common.py               Accept, JSON-payload, no-store
 │   ├── test_captcha_security.py     Экранирование JSON, CSP и защитные заголовки
 │   ├── test_secret_rotation.py      Предупреждение о дефолтном секрете, ротация ключей
@@ -89,17 +90,21 @@ KremleXYZ-Detect/
 │   ├── test_demo.py                 Демо-страницы и полный цикл
 │   ├── test_e2e.py                  Живой HTTP-сервер (uvicorn), куки, logout
 │   └── test_redis_live.py           Redis/Lua/TTL на настоящем сервере (маркер redis)
+├── .github/PULL_REQUEST_TEMPLATE.md Шаблон описания PR
 ├── .github/workflows/
 │   ├── ci.yml                       Тесты 3.9–3.13 + Redis, покрытие, wheel, React, виджет, audit, нагрузка (память и Redis)
 │   ├── docker.yml                   Образ в GHCR (amd64+arm64) и его смоук
 │   ├── pages.yml                    Сайт документации и демо на GitHub Pages
 │   ├── release.yml                  Публикация по тегу: PyPI (OIDC), npm (provenance), Release
 │   └── sdamgia-live.yml             Ежедневная проверка живого «Решу ЕГЭ»
+├── scripts/promote-edge.sh          Обновление тега edge для проверенной сборки main
 ├── scripts/smoke-docker-redis.sh    Проверка демо-образа с отдельным Redis
 ├── scripts/loadtest.py              Нагрузочный смоук (rps, p50/p95) — не блокирует CI
 ├── scripts/coverage_gate.py         Пороги покрытия по модулям из pyproject.toml
 ├── Dockerfile                       Демо-образ
 ├── docker-compose.yml               Демо + профиль Redis
+├── CONTRIBUTING.md                  Руководство по разработке и ревью
+├── CONTRIBUTORS.md                  Участники и помощники проекта
 ├── SECURITY.md                      Политика раскрытия и модель угроз
 ├── NOTICE.md                        Атрибуция заданий «Решу ЕГЭ»
 ├── pyproject.toml

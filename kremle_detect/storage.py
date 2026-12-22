@@ -103,7 +103,7 @@ class BaseStorage(ABC):
         """Записать событие в ring buffer. По умолчанию — no-op."""
 
     def log_get(self, n: int = 100) -> list:
-        """Получить последние n событий (новые первыми)."""
+        """Получить последние n событий (новые первыми). При n <= 0 вернуть []."""
         return []
 
 
@@ -199,7 +199,7 @@ class MemoryStorage(BaseStorage):
         self._events.appendleft(event)
 
     def log_get(self, n: int = 100) -> list:
-        return list(self._events)[:n]
+        return list(self._events)[:n] if n > 0 else []
 
     def _cleanup(self) -> None:
         """Удаляем просроченные записи не чаще раза в минуту."""
@@ -329,6 +329,8 @@ class RedisStorage(BaseStorage):
 
     def log_get(self, n: int = 100) -> list:
         rk = self._key(self._LOG_KEY)
+        if n <= 0:
+            return []
         raw_list = self._redis.lrange(rk, 0, n - 1)
         result = []
         for raw in raw_list:

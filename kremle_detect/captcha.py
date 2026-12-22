@@ -252,7 +252,7 @@ class CaptchaEngine:
         challenge = engine.create_challenge()
 
         # Отдать клиенту
-        data = challenge.to_dict(max_errors=engine.max_errors)
+        data = challenge.to_dict(max_errors=challenge.max_errors)
 
         # Проверить ответы
         result = engine.verify(challenge.token, user_answers={'0': 0, '1': 2, ...})
@@ -309,7 +309,7 @@ class CaptchaEngine:
             rate_window: окно rate limit в секундах.
             challenge_rate_limit: макс. выдач челленджа с одного IP за окно
                         (защита от забивания хранилища). 0 — отключить.
-            on_detect: callback(detect_result, ip) — вызывается при детекции.
+            on_detect: callback(result, ip), причина в result.reason. Исключения передаются вызывающему коду.
             on_pass: callback(ip, errors, total) — вызывается при прохождении капчи.
             on_fail: callback(ip, errors, total) — вызывается при провале капчи.
             policy: действия по сегментам, например

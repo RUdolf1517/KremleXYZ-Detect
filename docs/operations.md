@@ -24,22 +24,56 @@ kremle = KremleFlask(app, storage=RedisStorage(url='redis://localhost:6379/0'))
 
 ### Async
 
-FastAPI вызывает движок из `async def`; синхронный Redis-клиент блокировал бы
-event loop. Варианты:
+Движок работает с синхронным хранилищем. В FastAPI передайте ему
+`RedisStorage` и оставьте `async_offload=True` (по умолчанию), чтобы
+операции выполнялись в пуле потоков. Задайте `KREMLE_SECRET` в окружении.
 
 ```python
+import os
+from fastapi import FastAPI
+from kremle_detect.integrations.fastapi_ext import KremleFastAPI
 from kremle_detect.storage import RedisStorage
-from kremle_detect.storage_async import AsyncRedisStorage, AsyncStorageAdapter
 
-# оффлоад в threadpool (по умолчанию): обычный RedisStorage
-KremleFastAPI(app, async_offload=True)
-
-# настоящий async-клиент
-storage = AsyncStorageAdapter(AsyncRedisStorage(url='redis://localhost:6379/0'))
+app = FastAPI()
+storage = RedisStorage(url='redis://localhost:6379/0')
+kremle = KremleFastAPI(app, storage=storage, async_offload=True,
+                       secret=os.environ['KREMLE_SECRET'])
 ```
 
-Лимиты — это не наказание, а дисциплина: считаем только неудачи, успех снимает
-всякую вину. Кто пришёл с добрыми намерениями, никогда не упрётся в лимит.
+Для собственных асинхронных операций вне движка используйте
+`AsyncRedisStorage` напрямую. Установите `redis>=4.2` и запустите Redis.
+
+```python
+import asyncio
+from kremle_detect.storage_async import AsyncRedisStorage
+
+async def main():
+    storage = AsyncRedisStorage(url='redis://localhost:6379/0')
+    try:
+        await storage.set('example:async', {'ok': True}, ttl=60)
+        assert await storage.get('example:async') == {'ok': True}
+    finally:
+        await storage.aclose()
+
+asyncio.run(main())
+```
+
+Если хранилище реализует синхронный интерфейс `BaseStorage`,
+`AsyncStorageAdapter` переносит операции в пул потоков и даёт доступ через
+`await`. Для уже асинхронного клиента эта обёртка лишняя.
+
+```python
+import asyncio
+from kremle_detect.storage import MemoryStorage
+from kremle_detect.storage_async import AsyncStorageAdapter
+
+async def main():
+    storage = AsyncStorageAdapter(MemoryStorage())
+    await storage.set('example:adapter', {'ok': True}, ttl=60)
+    assert await storage.get('example:adapter') == {'ok': True}
+
+asyncio.run(main())
+```
 
 ## Rate limiting
 
@@ -344,17 +378,31 @@ scrape_configs:
 приложению нужна собственная очередь.
 
 ```python
-def on_detect(ip, reason, path):
-    log.info('%s: %s на %s', ip, reason, path)
+import os
+from flask import Flask, request
+from kremle_detect.integrations.flask_ext import KremleFlask
+
+app = Flask(__name__)
+app.secret_key = os.environ['KREMLE_SECRET']
+
+def on_detect(result, ip):
+    app.logger.info('Сигнал %s от %s на %s', result.reason, ip, request.path)
 
 def on_pass(ip, errors, total):
-    log.info('%s прошёл (%s/%s)', ip, errors, total)
+    app.logger.info('%s прошёл капчу (%s/%s)', ip, errors, total)
 
 def on_fail(ip, errors, total):
-    log.warning('%s завалил (%s/%s)', ip, errors, total)
+    app.logger.warning('%s не прошёл капчу (%s/%s)', ip, errors, total)
 
 KremleFlask(app, on_detect=on_detect, on_pass=on_pass, on_fail=on_fail)
 ```
+
+При решении показать капчу или заблокировать запрос `on_detect(result, ip)`
+получает объект с полем `reason` и IP клиента. Путь доступен через
+`flask.request.path` в контексте запроса. Исключение из `on_detect`
+прерывает обработку запроса. Если сбой внешнего сервиса допустим, обработайте
+его внутри функции. Исключения из `on_pass` и `on_fail` движок записывает
+в журнал и возвращает результат проверки.
 
 Библиотека пишет в логгер `kremle`:
 

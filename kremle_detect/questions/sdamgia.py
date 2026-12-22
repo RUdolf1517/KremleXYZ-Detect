@@ -618,6 +618,8 @@ def discover_problem_ids(
     category: str,
     limit: int,
     get: Optional[Callable[[str], str]] = None,
+    *,
+    include_fallback: bool = True,
 ) -> List[str]:
     """
     Ищет id заданий: варианты из API → перебор ближайших id от seed.
@@ -625,7 +627,8 @@ def discover_problem_ids(
     Портал отдаёт содержимое страниц вариантов в обфусцированном виде, но
     ссылки на отдельные задания в разметке остаются. Если и это не сработало
     (портал сменил вёрстку), перебираем ближайшие id — задания с текстовым
-    ответом всё равно отсеются при разборе.
+    ответом всё равно отсеются при разборе. При include_fallback=False
+    возвращаем только ссылки из разметки для диагностики портала.
     """
     get = get or http_get
     base_url = BASE_URLS[SUBJECTS[category]]
@@ -646,6 +649,9 @@ def discover_problem_ids(
                     ids.append(pid)
             if len(ids) >= limit:
                 return ids[:limit]
+
+    if not include_fallback:
+        return ids
 
     # Перебор ближайших id: первая страница, которая не разобралась, ещё не
     # повод останавливаться — в банке бывают «дыры».

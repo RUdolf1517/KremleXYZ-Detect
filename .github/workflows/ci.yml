@@ -108,7 +108,9 @@ jobs:
         # Общий процент прячет провал в одном файле: +300 непокрытых строк
         # рядом с зелёными тестами ничего не меняют. Пороги — в pyproject.toml.
         if: matrix.python-version == '3.12'
-        run: python scripts/coverage_gate.py 2>&1 | tee /tmp/coverage-gate.log
+        run: |
+          set -o pipefail
+          python scripts/coverage_gate.py 2>&1 | tee /tmp/coverage-gate.log
 
       - name: Failure details in annotations
         # Логи Actions лежат на отдельном хосте и не всегда доступны,
@@ -420,17 +422,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: pip-audit
+      - name: Зависимости Python и pip-audit
         run: |
-          pip install pip-audit
-          pip-audit --strict --desc || true
+          python -m pip install -e ".[all,test]"
+          python -m pip freeze --exclude-editable > "$RUNNER_TEMP/requirements.txt"
+          python -m pip install pip-audit
 
       - uses: actions/setup-node@v7
+        if: always()
         with:
-          node-version: "22"   # jsdom 30 требует Node ^22.22.2
+          node-version: "22"
 
-      - name: npm audit
-        working-directory: kremle-react
-        run: |
-          npm ci --ignore-scripts
-          npm audit --audit-level=high || true
+      - name: Аудит Python и обоих npm-пакетов
+        if: always()
+        run: python scripts/audit_dependencies.py "$RUNNER_TEMP/requirements.txt"

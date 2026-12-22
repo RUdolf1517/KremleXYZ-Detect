@@ -17,7 +17,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup && tsc -p tsconfig.build.json",
+    "build": "tsup && tsc -p tsconfig.build.json && tsc -p consumer",
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",

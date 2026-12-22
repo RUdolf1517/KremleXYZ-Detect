@@ -105,6 +105,7 @@ jobs:
             fi
           fi
 
+          set -e
           kremle-detect questions images
           kremle-detect questions images --prune 1
           kremle-detect questions images
@@ -113,13 +114,19 @@ jobs:
         run: |
           python - <<'PY'
           from kremle_detect.questions.sdamgia import discover_problem_ids
-          ids = discover_problem_ids('math', limit=5)
+          ids = discover_problem_ids('math', limit=5, include_fallback=False)
           print('найдено id:', ids)
           assert ids, 'портал не отдал ни одного id задания'
           PY
 
       - name: Sync dry-run
-        run: kremle-detect questions sync -c math -n 3 --dry-run
+        run: |
+          set -o pipefail
+          kremle-detect questions sync -c math -n 3 --dry-run | tee dry-run.log
+          grep -Eq '^[[:space:]]*math: [1-9][0-9]* ' dry-run.log || {
+            echo "::error title=Sync dry-run::нет пригодных заданий"
+            exit 1
+          }
 
       - name: Upload parsed problem
         if: always()

@@ -40,9 +40,8 @@ USER kremle
 
 EXPOSE 8000
 
-# HEALTHCHECK без curl: в slim-образе его нет, а urllib есть всегда
+COPY scripts/docker_health.py /app/docker_health.py
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD python -c "import urllib.request,sys; \
-sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/kremle/health', timeout=2).status == 200 else 1)"
+  CMD ["python", "/app/docker_health.py"]
 
 CMD ["kremle-detect", "serve", "--port", "8000"]

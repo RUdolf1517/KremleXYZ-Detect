@@ -67,26 +67,25 @@ TTL. Дефолтный `kremle-default-secret` пишет WARNING в лог п�
 
 ## Асинхронность и event loop
 
-FastAPI вызывает движок из `async def`, а движок синхронный: он считает HMAC,
-читает кеш вопросов и обращается к хранилищу. Синхронный Redis-клиент внутри
-`async def` блокировал бы event loop, поэтому по умолчанию включён оффлоад:
+Движок работает с синхронным хранилищем. В FastAPI передайте ему
+`RedisStorage` и оставьте `async_offload=True` (по умолчанию), чтобы
+операции выполнялись в пуле потоков. Задайте `KREMLE_SECRET` в окружении.
 
 ```python
-KremleFastAPI(app, async_offload=True)    # по умолчанию: работа в threadpool
-KremleFastAPI(app, async_offload=False)   # вызывать движок прямо в loop
+import os
+from fastapi import FastAPI
+from kremle_detect.integrations.fastapi_ext import KremleFastAPI
+from kremle_detect.storage import RedisStorage
+
+app = FastAPI()
+storage = RedisStorage(url='redis://localhost:6379/0')
+kremle = KremleFastAPI(app, storage=storage, async_offload=True,
+                       secret=os.environ['KREMLE_SECRET'])
 ```
 
-Для настоящего async-хранилища:
-
-```python
-from kremle_detect.storage_async import AsyncRedisStorage, AsyncStorageAdapter
-
-storage = AsyncStorageAdapter(AsyncRedisStorage(url='redis://localhost:6379/0'))
-```
-
-`AsyncStorageAdapter` даёт синхронный интерфейс поверх async-хранилища и
-работает вместе с `async_offload`. Нативный async-движок — в [роадмапе](https://github.com/RUdolf1517/KremleXYZ-Detect/blob/main/ROADMAP.md)
-(3.0): он требует ломающих изменений.
+Для самостоятельного асинхронного кода можно использовать `AsyncRedisStorage`
+или обернуть синхронное хранилище в `AsyncStorageAdapter`.
+[Примеры записи и чтения](../operations.md#async).
 
 ## Headless / JSON
 

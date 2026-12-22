@@ -162,12 +162,8 @@ class TestJsonLogs:
 class TestWithOtel:
     """Настоящие спаны: имена и атрибуты, без IP и токена."""
 
-    # Провайдер в OpenTelemetry ставится один раз на процесс — иначе SDK
-    # ругается «Overriding of current TracerProvider is not allowed».
-    _exporter = None
-
-    @classmethod
-    def _collector(cls):
+    @pytest.fixture
+    def exporter(self, monkeypatch):
         from opentelemetry import trace
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -175,16 +171,19 @@ class TestWithOtel:
             InMemorySpanExporter,
         )
 
-        if cls._exporter is None:
-            cls._exporter = InMemorySpanExporter()
-            provider = TracerProvider()
-            provider.add_span_processor(SimpleSpanProcessor(cls._exporter))
-            trace.set_tracer_provider(provider)
-        cls._exporter.clear()
-        return cls._exporter
+        from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
-    def test_challenge_and_verify_spans(self):
-        exporter = self._collector()
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider(sampler=ALWAYS_ON, shutdown_on_exit=False)
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        # Глобальный провайдер приложения остаётся нетронутым.
+        monkeypatch.setattr(trace, 'get_tracer', provider.get_tracer)
+        try:
+            yield exporter
+        finally:
+            provider.shutdown()
+
+    def test_challenge_and_verify_spans(self, exporter):
         engine = make_engine()
         challenge = engine.create_challenge(ip='203.0.113.7')
         answers = {str(i): q['ans'] for i, q in enumerate(challenge.questions)}
@@ -208,8 +207,7 @@ class TestWithOtel:
             assert '203.0.113.7' not in values
             assert challenge.token not in values
 
-    def test_failed_verify_is_marked(self):
-        exporter = self._collector()
+    def test_failed_verify_is_marked(self, exporter):
         engine = make_engine()
         challenge = engine.create_challenge()
         result = engine.verify(challenge.token, {})

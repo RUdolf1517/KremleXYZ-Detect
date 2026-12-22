@@ -74,6 +74,8 @@ KremleXYZ-Detect/
 │   ├── test_django_ops.py           Паритет Django
 │   ├── test_storage_async.py        AsyncRedisStorage на фейковом клиенте
 │   ├── test_cli_questions.py        show / sync / cache
+│   ├── test_audit_dependencies.py   Изоляция результатов аудита CI
+│   ├── test_docs_examples.py        Примеры из документации
 │   ├── test_docker_edge.py          Публикация edge при параллельных сборках
 │   ├── test_common.py               Accept, JSON-payload, no-store
 │   ├── test_captcha_security.py     Экранирование JSON, CSP и защитные заголовки
@@ -97,6 +99,8 @@ KremleXYZ-Detect/
 │   ├── pages.yml                    Сайт документации и демо на GitHub Pages
 │   ├── release.yml                  Публикация по тегу: PyPI (OIDC), npm (provenance), Release
 │   └── sdamgia-live.yml             Ежедневная проверка живого «Решу ЕГЭ»
+├── scripts/audit_dependencies.py    Отчёт по зависимостям Python и npm
+├── scripts/docker_health.py         Проверка здоровья демо внутри контейнера
 ├── scripts/promote-edge.sh          Обновление тега edge для проверенной сборки main
 ├── scripts/smoke-docker-redis.sh    Проверка демо-образа с отдельным Redis
 ├── scripts/loadtest.py              Нагрузочный смоук (rps, p50/p95) — не блокирует CI

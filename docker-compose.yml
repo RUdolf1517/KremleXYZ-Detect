@@ -22,15 +22,11 @@ services:
       KREMLE_REDIS_URL: ${KREMLE_REDIS_URL:-}
       KREMLE_QUESTIONS_SOURCE: ${KREMLE_QUESTIONS_SOURCE:-auto}
       # в проде задайте свой: KREMLE_SECRET=... иначе будет WARNING в логе
+      KREMLE_OPS_TOKEN: ${KREMLE_OPS_TOKEN:-}
       KREMLE_SECRET: ${KREMLE_SECRET:-}
     volumes:
       - kremle-cache:/data
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/kremle/health', timeout=2).status == 200 else 1)"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
+    # Используем HEALTHCHECK самого образа.
     restart: unless-stopped
 
   redis:

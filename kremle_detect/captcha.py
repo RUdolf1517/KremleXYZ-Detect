@@ -252,7 +252,7 @@ class CaptchaEngine:
         challenge = engine.create_challenge()
 
         # Отдать клиенту
-        data = challenge.to_dict(max_errors=engine.max_errors)
+        data = challenge.to_dict(max_errors=challenge.max_errors)
 
         # Проверить ответы
         result = engine.verify(challenge.token, user_answers={'0': 0, '1': 2, ...})

@@ -2,14 +2,10 @@
 
 > «Ядро без единой внешней зависимости — это не аскетизм, это суверенитет.»
 
-Интеграций три, а фреймворков больше. Ядро не зависит ни от одного из них:
-`CaptchaEngine` умеет создать челлендж и проверить ответы, а показать HTML и
-разобрать запрос — ваша задача.
+В собственном приложении вы разбираете запрос и выбираете ответ.
+Ядро определяет сигналы, создаёт капчу и проверяет ответы.
 
-Интеграций три, а фреймворков больше — и правильно: ядро одно, обёрток много,
-каждый работает со своим инструментом, а не переучивается под чужой.
-
-## Detection
+## Детекция
 
 ```python
 from kremle_detect import detect
@@ -24,59 +20,69 @@ if result:
     print(result.reason)   # yandex_browser | yandex_bot | yandex_referrer | yandex_client_hints
 ```
 
-`detect()` ничего не делает с запросом: возвращает результат или `None`.
-Решение (капча, блок, пропуск) принимает ваш код.
+`detect()` всегда возвращает `DetectResult`. Проверка `if result` эквивалентна
+`if result.detected`. Поля `browser`, `bot`, `referrer` и `client_hints` —
+независимые булевы признаки. Сработать могут сразу несколько. Свойство
+`reason` возвращает одну причину по приоритету (бот, браузер, Client Hints,
+реферер) или `None`, если совпадений нет. Действие выбирает приложение.
 
 ## Капча
 
+Пример можно запустить без сети. В небольшом банке фактический порог
+ошибок ниже запрошенного. В адаптивном режиме он тоже может меняться.
+
 ```python
+import secrets
 from kremle_detect import CaptchaEngine
 
 engine = CaptchaEngine(
-    categories=['math', 'russian'],
-    question_count=10,
-    max_errors=2,
-    secret='my-secret-key',          # обязательно свой, не дефолтный
+    only_extra=True,
+    extra_questions=[{'q': 'Дважды два?', 'opts': ['3', '4'], 'ans': 1}],
+    question_count=6,
+    max_errors=3,
+    secret=secrets.token_urlsafe(32),
 )
-
-challenge = engine.create_challenge()
-data_for_client = challenge.to_dict(max_errors=engine.max_errors)
-# → {'questions': [...], 'token': '...', 'expires_in': 899, 'max_errors': 2, ...}
-
-verification = engine.verify(challenge.token, {'0': 0, '1': 2}, ip=client_ip)
-if verification['passed']:
-    print('Человек подтверждён')
+client_ip = '192.0.2.1'
+challenge = engine.create_challenge(ip=client_ip)
+data_for_client = challenge.to_dict(max_errors=challenge.max_errors)
+assert data_for_client['max_errors'] == 0
+assert 'ans' not in data_for_client['questions'][0]
 ```
 
-Что важно знать:
-
-- в `data_for_client` **нет правильных ответов** — `safe_questions` вырезает `ans`;
-- токен одноразовый: сгорает после любой проверки, повторная попытка получит
-  `invalid_token`;
-- `verify()` возвращает `{'passed', 'errors', 'total', 'max_errors'}` —
-  `max_errors` фактический, с учётом строгого режима и подрезки;
-- `expires_in` — сколько секунд осталось жить челленджу (по умолчанию 900).
+Создавайте движок один раз для приложения. Для нескольких воркеров задайте
+общий секрет через конфигурацию и общее хранилище. Клиенту отправляйте
+`data_for_client`. В нём есть срок действия `expires_in` и варианты ответов.
 
 ## Показать HTML
 
-```python
-from pathlib import Path
-import json
-
-template = Path('kremle_captcha.html').read_text(encoding='utf-8')
-html = template.replace('{{ questions_json }}', json.dumps(data_for_client, ensure_ascii=False))
-```
-
-Шаблон по умолчанию лежит в пакете:
+Штатная функция интеграций экранирует JSON при подстановке в шаблон,
+включая последовательность `</script>` в тексте вопроса. Функция находится
+во внутреннем модуле пакета.
 
 ```python
 from importlib.resources import files
-template = (files('kremle_detect') / 'templates' / 'kremle_captcha.html').read_text(encoding='utf-8')
+from kremle_detect.integrations._common import render_captcha_html
+
+template = files('kremle_detect').joinpath('templates').joinpath('kremle_captcha.html')
+html = render_captcha_html(template.read_text(encoding='utf-8'), data_for_client)
 ```
 
-Обратите внимание: подстановка — простая замена строки, поэтому текст вопроса
-с `</script>` внутри нужно экранировать самому (в 2.10 это будет делать
-библиотека, см. [issue #27](https://github.com/RUdolf1517/KremleXYZ-Detect/issues/27)).
+## Проверить ответ
+
+В следующем запросе передайте токен и ответы клиента. Индексы начинаются с
+нуля. Движок перемешивает варианты, поэтому в примере ищем позицию ответа
+в том порядке, в котором их увидел пользователь.
+
+```python
+options = data_for_client['questions'][0]['opts']
+answers = {'0': options.index('4')}
+verification = engine.verify(data_for_client['token'], answers, ip=client_ip)
+assert verification['passed']
+assert verification['max_errors'] == data_for_client['max_errors']
+```
+
+После оценки токен использован. Сохраняйте отметку в сессии только при
+`verification['passed']`. При ошибке учитывайте поле `error` в результате.
 
 ## Сессия «капча пройдена»
 

@@ -49,3 +49,15 @@ def test_async_examples(monkeypatch):
     monkeypatch.setattr('redis.asyncio.from_url', lambda *a, **kw: fake.FakeRedis())
     example('operations.md', 'storage = AsyncRedisStorage(')
     example('operations.md', 'storage = AsyncStorageAdapter(')
+
+
+def test_bare_core_example():
+    page = 'integrations/bare-core.md'
+    ctx = example(page, 'result = detect(')
+    assert ctx['result'].browser and ctx['result'].referrer
+    missing = ctx['detect']({})
+    assert not missing and missing.reason is None
+    ctx = example(page, 'engine = CaptchaEngine(')
+    ctx = example(page, 'html = render_captcha_html(', **ctx)
+    assert ctx['challenge'].token in ctx['html']
+    example(page, 'verification = engine.verify(', **ctx)

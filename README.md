@@ -6,7 +6,7 @@
 Яндекс Браузер, Яндекс-боты и переходы с Яндекса получают капчу с вопросами ЕГЭ.
 Все остальные проходят сразу.
 
-[Установка](docs/install.md) · [Быстрый старт](docs/integrations/flask.md) · [Детекция](docs/detection.md) · [Капча](docs/captcha.md) · [Вопросы](docs/questions.md) · [Эксплуатация](docs/operations.md) · [Безопасность](docs/security.md) · [FAQ](docs/faq.md) · [Роадмап](ROADMAP.md)
+[Установка](docs/install.md) · [Быстрый старт](docs/integrations/flask.md) · [Детекция](docs/detection.md) · [Капча](docs/captcha.md) · [Вопросы](docs/questions.md) · [Эксплуатация](docs/operations.md) · [Безопасность](docs/security.md) · [FAQ](docs/faq.md) · [Роадмап](ROADMAP.md) · [Контрибуторы](#контрибуторы)
 
 [![license](https://img.shields.io/badge/license-MIT-0b3d91?style=flat-square)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square)](pyproject.toml)
@@ -205,7 +205,6 @@ README — это вывеска. Вся документация живёт в 
 | [docs/release.md](docs/release.md) | тег, PyPI OIDC, npm trusted publishing и staged |
 | [docs/faq.md](docs/faq.md) | `invalid_token`, 429, «ошибка соединения», воркеры |
 
-Участники проекта — [CONTRIBUTORS.md](CONTRIBUTORS.md).
 Правила приёма изменений — [CONTRIBUTING.md](CONTRIBUTING.md). Полная история
 версий — [CHANGELOG.md](CHANGELOG.md). Политика раскрытия уязвимостей —
 [SECURITY.md](SECURITY.md).
@@ -226,6 +225,17 @@ mkdocs build --strict   # проверка ссылок, как в CI
    Паритет роутов и настроек, без «в этом фреймворке почти работает».
 3. **Эксплуатация** — Redis, лимиты, прокси, health/stats/metrics, Prometheus,
    ежедневная проверка живого портала.
+
+## Контрибуторы
+
+- **[Rudolf Zinovev (@RUdolf1517)](https://github.com/RUdolf1517)** — автор проекта. Разрабатывает ядро и интеграции, проверяет PR и выпускает релизы.
+- **[@jay23606](https://github.com/jay23606)** — исправил пробную синхронизацию вопросов и обновление рисунков в браузере и локальном кеше.
+
+**ИИ-помощники** — OpenAI Codex (в проекте «Астра-6» и «СО-6Л»),
+Claude Opus 4.6, Claude Sonnet 4.6, [arena-agent](https://github.com/arena-agent) и PR-AI.
+За обновлениями зависимостей следит [Dependabot](https://github.com/apps/dependabot).
+
+[Вклад участников и ссылки на PR](CONTRIBUTORS.md) · [Как присоединиться](CONTRIBUTING.md)
 
 ## Лицензия
 

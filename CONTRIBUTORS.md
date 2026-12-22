@@ -11,11 +11,11 @@
 
 ## ИИ-помощники
 
-| Помощник | Модель | Примеры вклада |
+| Помощник | Модель или имя в проекте | Примеры вклада |
 |---|---|---|
 | Anthropic Claude | Opus 4.6 | Соавтор [первой версии](https://github.com/RUdolf1517/KremleXYZ-Detect/commit/22d300e) |
 | Anthropic Claude | Sonnet 4.6 | Соавтор [поддержки Redis и лимитов запросов](https://github.com/RUdolf1517/KremleXYZ-Detect/commit/7477c1d) и [исправлений тестов](https://github.com/RUdolf1517/KremleXYZ-Detect/commit/c2c35e2) |
-| OpenAI Codex | GPT-6 | Ревью PR, [руководство для участников](https://github.com/RUdolf1517/KremleXYZ-Detect/commit/17e82df), подготовка этого списка и изменений по задачам #149–153 |
+| OpenAI Codex | «Астра-6» и «СО-6Л» (имена в проекте) | Ревью PR, [руководство для участников](https://github.com/RUdolf1517/KremleXYZ-Detect/commit/17e82df), подготовка этого списка и изменений по задачам #149–153 |
 | [arena-agent](https://github.com/arena-agent) | Не указана | [Адаптивная сложность](https://github.com/RUdolf1517/KremleXYZ-Detect/commit/11a927a), [состояние банка вопросов](https://github.com/RUdolf1517/KremleXYZ-Detect/commit/bf5e33b) |
 | PR-AI | Не указана | Подготовка изменений вместе с @jay23606, в том числе [исправления кеша](https://github.com/RUdolf1517/KremleXYZ-Detect/commit/620f82e) |
 

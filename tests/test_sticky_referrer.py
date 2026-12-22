@@ -107,6 +107,10 @@ class TestFlaskStickyReferrer:
         second = client.get('/', headers={'User-Agent': CHROME_UA})
         assert second.status_code == 302
         assert second.headers['Location'].endswith('/kremle/challenge')
+        stats = client.application.extensions['kremle'].engine.metrics.snapshot()
+        assert stats['requests_total'] == stats['actions']['challenge'] == 2
+        assert stats['allowed_total'] == stats['actions']['allow'] == 0
+        assert stats['detected_total'] == stats['detected_by_reason']['yandex_referrer'] == 1
 
     def test_other_pages_are_challenged_too(self):
         client = make_flask().test_client()

@@ -183,3 +183,19 @@ def test_health_cleans_up_on_read_failure(monkeypatch):
     monkeypatch.setattr(storage, 'get', fail)
     assert not health_payload('test', storage)['storage_ok']
     assert not storage._data
+
+
+def test_multiple_signals_count_one_decision():
+    from kremle_detect.detector import DetectResult
+
+    engine = CaptchaEngine(policy={'yandex_browser': 'allow', 'yandex_referrer': 'monitor'})
+    engine.metrics.count_request()
+    decision = engine.decide(DetectResult(True, False, True, False))
+    engine.record_decision(decision)
+    stats = engine.metrics.snapshot()
+    assert stats['detected_total'] == 2
+    assert stats['detected_by_reason']['yandex_browser'] == 1
+    assert stats['detected_by_reason']['yandex_referrer'] == 1
+    assert sum(stats['actions'].values()) == stats['shadow_total'] == 1
+    assert stats['actions']['monitor'] == 1
+    assert decision.reason == engine.storage.log_get(1)[0]['reason'] == 'yandex_referrer'

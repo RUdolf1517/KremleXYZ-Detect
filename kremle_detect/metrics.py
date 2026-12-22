@@ -55,7 +55,13 @@ class Metrics:
 
     def count_detect(self, reason: str, action: str) -> None:
         """Детекция сигнала + принятое действие."""
+        self.count_signal(reason)
+        self.count_action(action)
+
+    def count_signal(self, reason: str) -> None:
         self._inc(f'{_TOTAL_DETECTED}:{reason}')
+
+    def count_action(self, action: str) -> None:
         if action in ACTIONS:
             self._inc(f'action:{action}')
 

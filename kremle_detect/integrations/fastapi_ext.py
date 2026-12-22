@@ -315,7 +315,9 @@ class KremleFastAPI:
                 ),
             }
             detection = detect(headers)
-            decision = await run(engine.decide, detection)
+            sticky = sticky_referrer or overlay
+            pending = pending_reason(request.session, sticky_ttl) if sticky else None
+            decision = await run(engine.decide, detection, pending_reason=pending)
             await run(engine.record_decision, decision, ip)
 
             if decision.action == 'monitor':
@@ -331,23 +333,16 @@ class KremleFastAPI:
                     # «Поверх страницы»: долг ставим при любом сигнале — по
                     # нему окно понимает, что показывать капчу. Переход по
                     # ссылке пропускаем, данные (fetch/API) — нет.
-                    mark_pending(request.session, decision.reason, sticky_ttl)
+                    if not decision.from_session:
+                        mark_pending(request.session, decision.reason, sticky_ttl)
                     if is_document_fn(request):
                         return await call_next(request)
                 elif sticky_referrer and detection.referrer:
                     # Referer поисковика приходит только с первым запросом: без
                     # записи в сессии капча обходится стиранием её адреса.
-                    mark_pending(request.session, decision.reason, sticky_ttl)
+                    if not decision.from_session:
+                        mark_pending(request.session, decision.reason, sticky_ttl)
                 return _challenge_response(request, decision.reason, wants_json_fn(request))
-
-            sticky = sticky_referrer or overlay
-            reason = pending_reason(request.session, sticky_ttl) if sticky else None
-            if reason:
-                await run(engine.metrics.count_detect, reason, 'challenge')
-                request.session[NEXT_KEY] = str(request.url.replace(path=_root(request) + path))
-                if overlay and is_document_fn(request):
-                    return await call_next(request)
-                return _challenge_response(request, reason, wants_json_fn(request))
 
             return await call_next(request)
 

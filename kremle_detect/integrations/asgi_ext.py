@@ -407,7 +407,9 @@ class KremleASGI:
             ),
         }
         detection = detect(headers)
-        decision = await self._run(engine.decide, detection)
+        sticky = self.sticky_referrer or self.overlay
+        pending = pending_reason(request.session, self.sticky_ttl) if sticky else None
+        decision = await self._run(engine.decide, detection, pending_reason=pending)
         await self._run(engine.record_decision, decision, ip)
 
         if decision.action == 'monitor':
@@ -423,28 +425,17 @@ class KremleASGI:
             if self.overlay:
                 # «Поверх страницы»: долг ставим при любом сигнале, а переход
                 # по ссылке пропускаем — окно покажет капчу поверх оболочки.
-                mark_pending(request.session, decision.reason, self.sticky_ttl)
+                if not decision.from_session:
+                    mark_pending(request.session, decision.reason, self.sticky_ttl)
                 if self._is_document(request):
                     request.session[NEXT_KEY] = request.return_path
                     return None
             elif self.sticky_referrer and detection.referrer:
                 # Referer поисковика приходит только с первым запросом: без
                 # записи в сессии капча обходится стиранием её адреса.
-                mark_pending(request.session, decision.reason, self.sticky_ttl)
+                if not decision.from_session:
+                    mark_pending(request.session, decision.reason, self.sticky_ttl)
             return self._challenge_response(request, decision.reason)
-
-        if decision.action != 'allow':
-            # неизвестное действие политики не блокируем
-            return None
-
-        # Сигналов нет, но сессия помнит «долг капчи» — держим, пока не пройдут.
-        sticky = self.sticky_referrer or self.overlay
-        reason = pending_reason(request.session, self.sticky_ttl) if sticky else None
-        if reason:
-            await self._run(engine.metrics.count_detect, reason, 'challenge')
-            if self.overlay and self._is_document(request):
-                return None
-            return self._challenge_response(request, reason)
         return None
 
     def _challenge_response(self, request: ASGIRequest,

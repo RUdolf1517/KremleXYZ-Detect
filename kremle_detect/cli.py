@@ -278,7 +278,7 @@ def cmd_questions(args):
 
     cats = [category] if category else None
     qs = get_questions(categories=cats, count=count, shuffle=not no_shuffle, source=source,
-                       mixed_ratio=mixed_ratio)
+                       mixed_ratio=mixed_ratio, cache_dir=getattr(args, 'cache_dir', None))
     if not qs:
         print('Вопросов нет. Для загрузки из «Решу ЕГЭ»: kremle-detect questions sync',
               file=sys.stderr)
@@ -306,8 +306,8 @@ def cmd_questions_sync(args):
     print(f'Скачиваю вопросы: {", ".join(cats)} (до {args.limit} на категорию)...')
     if ids:
         print(f'  задания: {", ".join(ids)}')
-    # --download включает --images; признак считаем один раз для обеих веток.
-    allow_images = args.images or args.download
+    download = args.download or args.force_images
+    allow_images = args.images or download
     if args.dry_run:
         from .questions.sdamgia import fetch_questions
         for cat in cats:
@@ -326,11 +326,11 @@ def cmd_questions_sync(args):
     for cat, count in result.items():
         print(f'  {cat}: {count} вопрос(ов) записано в кеш')
 
-    if args.download:
+    if download:
         _download_images(cats, args.cache_dir, args)
 
     print('Готово. Вопросы будут использоваться автоматически (questions_source="auto").')
-    if not args.download:
+    if not download:
         print('Рисунки остаются горячими ссылками на портал. '
               'Локальный кеш: kremle-detect questions sync --images --download')
 
@@ -565,6 +565,7 @@ def main():
                         help='Категория вопросов')
     q_show.add_argument('--count', '-n', type=int, default=5,
                         help='Количество вопросов (по умолч. 5)')
+    q_show.add_argument('--cache-dir', metavar='PATH', help='Каталог кеша вопросов')
     q_show.add_argument('--no-shuffle', action='store_true', help='Не перемешивать')
     q_show.add_argument('--source',
                         choices=['auto', 'own', 'builtin', 'sdamgia', 'own+sdamgia'],
@@ -588,7 +589,7 @@ def main():
     q_sync.add_argument('--download', action='store_true',
                         help='Скачать рисунки заданий в локальный кеш (включает --images)')
     q_sync.add_argument('--force-images', action='store_true',
-                        help='Перекачать рисунки, даже если они уже в кеше')
+                        help='Перекачать рисунки (включает --download и --images)')
     q_sync.add_argument('--dry-run', action='store_true', help='Скачать, но не записывать')
     q_sync.set_defaults(func=cmd_questions_sync)
 

@@ -41,6 +41,20 @@ class TestShow:
         assert any(issubclass(item.category, DeprecationWarning) for item in caught)
         assert '[1] [math]' in capsys.readouterr().out
 
+    def test_show_cache_dir_overrides_environment(self, monkeypatch, capsys, tmp_path):
+        default, explicit = tmp_path / 'default', tmp_path / 'explicit'
+        monkeypatch.setenv('KREMLE_CACHE_DIR', str(default))
+        for path, text in [(default, 'Из окружения'), (explicit, 'Из аргумента')]:
+            sdamgia.write_cache('math', [{'q': text, 'opts': ['A', 'B'], 'ans': 0}],
+                                cache_dir=str(path))
+
+        args = ['questions', 'show', '-c', 'math', '--source', 'sdamgia']
+        run_cli_ok([*args, '--cache-dir', str(explicit)], monkeypatch)
+        out = capsys.readouterr().out
+        assert 'Из аргумента' in out and 'Из окружения' not in out
+        run_cli_ok(args, monkeypatch)
+        assert 'Из окружения' in capsys.readouterr().out
+
     def test_legacy_flags(self, monkeypatch, capsys):
         run_cli_ok(['questions', '-c', 'math', '--count', '1'], monkeypatch)
         assert '[1] [math]' in capsys.readouterr().out
@@ -70,8 +84,14 @@ class TestSync:
         assert '1 вопрос(ов) — кеш не записан' in out
         assert sdamgia.read_cache('math', str(tmp_path)) is None
 
-    def test_download_dry_run_matches_sync_selection(self, monkeypatch, capsys, tmp_path,
-                                                     sdamgia_html_with_image):
+    @pytest.mark.parametrize('flags, force', [
+        (['--download'], False),
+        (['--force-images'], True),
+        (['--download', '--force-images'], True),
+    ])
+    def test_download_dry_run_matches_sync_selection(
+        self, monkeypatch, capsys, tmp_path, sdamgia_html_with_image, flags, force,
+    ):
         """--download без явного --images: dry-run и реальная синхронизация
         выбирают одинаковый состав заданий; dry-run ничего не пишет и не качает."""
         from kremle_detect import images
@@ -80,13 +100,13 @@ class TestSync:
         downloads = []
 
         def fake_download(url, **kwargs):
-            downloads.append(url)
+            downloads.append(kwargs['force'])
             return {'cached': False}
 
         monkeypatch.setattr(images, 'download_image', fake_download)
 
         base = ['questions', 'sync', '-c', 'math', '-n', '1', '--ids', '5',
-                '--download', '--cache-dir', str(tmp_path)]
+                '--cache-dir', str(tmp_path), *flags]
 
         run_cli_ok(base + ['--dry-run'], monkeypatch)
         dry_out = capsys.readouterr().out
@@ -95,6 +115,7 @@ class TestSync:
         assert downloads == []
 
         run_cli_ok(base, monkeypatch)
+        assert downloads and all(value is force for value in downloads)
         real_out = capsys.readouterr().out
         assert '1 вопрос(ов) записано в кеш' in real_out
         assert sdamgia.read_cache('math', str(tmp_path))['questions'][0]['images']

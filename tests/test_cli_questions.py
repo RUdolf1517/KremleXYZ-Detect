@@ -70,8 +70,14 @@ class TestSync:
         assert '1 вопрос(ов) — кеш не записан' in out
         assert sdamgia.read_cache('math', str(tmp_path)) is None
 
-    def test_download_dry_run_matches_sync_selection(self, monkeypatch, capsys, tmp_path,
-                                                     sdamgia_html_with_image):
+    @pytest.mark.parametrize('flags, force', [
+        (['--download'], False),
+        (['--force-images'], True),
+        (['--download', '--force-images'], True),
+    ])
+    def test_download_dry_run_matches_sync_selection(
+        self, monkeypatch, capsys, tmp_path, sdamgia_html_with_image, flags, force,
+    ):
         """--download без явного --images: dry-run и реальная синхронизация
         выбирают одинаковый состав заданий; dry-run ничего не пишет и не качает."""
         from kremle_detect import images
@@ -80,13 +86,13 @@ class TestSync:
         downloads = []
 
         def fake_download(url, **kwargs):
-            downloads.append(url)
+            downloads.append(kwargs['force'])
             return {'cached': False}
 
         monkeypatch.setattr(images, 'download_image', fake_download)
 
         base = ['questions', 'sync', '-c', 'math', '-n', '1', '--ids', '5',
-                '--download', '--cache-dir', str(tmp_path)]
+                '--cache-dir', str(tmp_path), *flags]
 
         run_cli_ok(base + ['--dry-run'], monkeypatch)
         dry_out = capsys.readouterr().out
@@ -95,6 +101,7 @@ class TestSync:
         assert downloads == []
 
         run_cli_ok(base, monkeypatch)
+        assert downloads and all(value is force for value in downloads)
         real_out = capsys.readouterr().out
         assert '1 вопрос(ов) записано в кеш' in real_out
         assert sdamgia.read_cache('math', str(tmp_path))['questions'][0]['images']

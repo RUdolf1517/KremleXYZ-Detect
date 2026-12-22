@@ -32,6 +32,7 @@ from copy import deepcopy
 from html.parser import HTMLParser
 from typing import Callable, Dict, Iterable, List, Optional, Sequence
 from urllib.error import HTTPError, URLError
+from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
 from .._cache_io import staged_file
@@ -349,10 +350,14 @@ def parse_problem_html(html: str, base_url: Optional[str] = None) -> Optional[di
     seen = set()
     for image in parser.images:
         url = image['url']
-        if base_url and url.startswith('/'):
-            url = f'{base_url}{url}'
-        elif base_url and not url.startswith(('http://', 'https://', 'data:')):
-            url = f'{base_url}/{url}'
+        if base_url:
+            # Стандартные правила URL: //host/path, /path, path, абсолютные и data:
+            try:
+                url = urljoin(base_url, url)
+            except ValueError:
+                # Битый адрес (например, «//[bad») — условие без рисунка теряет смысл,
+                # поэтому пропускаем всё задание, а не падаем на всей выборке.
+                return None
         if url in seen:
             continue
         seen.add(url)

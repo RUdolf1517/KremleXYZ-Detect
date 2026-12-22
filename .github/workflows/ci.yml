@@ -108,7 +108,9 @@ jobs:
         # Общий процент прячет провал в одном файле: +300 непокрытых строк
         # рядом с зелёными тестами ничего не меняют. Пороги — в pyproject.toml.
         if: matrix.python-version == '3.12'
-        run: python scripts/coverage_gate.py 2>&1 | tee /tmp/coverage-gate.log
+        run: |
+          set -o pipefail
+          python scripts/coverage_gate.py 2>&1 | tee /tmp/coverage-gate.log
 
       - name: Failure details in annotations
         # Логи Actions лежат на отдельном хосте и не всегда доступны,

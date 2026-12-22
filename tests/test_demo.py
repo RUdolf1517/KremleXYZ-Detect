@@ -375,3 +375,35 @@ class TestVerifyUrlBehindProxy:
             'Accept': 'application/json', 'Host': '127.0.0.1:8000',
         }).json()
         assert not payload['verify_url'].startswith('http')
+
+
+@pytest.mark.parametrize('token', ['', 'demo-probe-token'])
+def test_container_healthcheck(monkeypatch, token, capsys):
+    from scripts import docker_health
+
+    monkeypatch.setenv('KREMLE_OPS_TOKEN', token)
+    app = build_app()
+    http = TestClient(app)
+    assert http.get('/kremle/health').status_code == (401 if token else 200)
+
+    class Connection:
+        def request(self, method, path, headers):
+            self.status = http.request(method, path, headers=headers).status_code
+
+        def getresponse(self):
+            return self
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(docker_health, 'HTTPConnection', lambda *a, **kw: Connection())
+    assert docker_health.healthy()
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError('storage unavailable')
+
+    monkeypatch.setattr(app.state.kremle.engine.storage, 'set', unavailable)
+    assert not docker_health.healthy()
+    if token:
+        captured = capsys.readouterr()
+        assert token not in captured.out + captured.err

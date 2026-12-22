@@ -110,8 +110,12 @@ KREMLE_REDIS_URL=redis://redis:6379/0 docker compose --profile redis up --build
 
 ```bash
 docker compose exec -T demo python -c '
-import json, urllib.request
-with urllib.request.urlopen("http://127.0.0.1:8000/kremle/health", timeout=5) as response:
+import json, os, urllib.request
+req = urllib.request.Request("http://127.0.0.1:8000/kremle/health")
+token = os.getenv("KREMLE_OPS_TOKEN", "").strip()
+if token:
+    req.add_header("Authorization", "Bearer " + token)
+with urllib.request.urlopen(req, timeout=5) as response:
     health = json.load(response)
 assert health["storage"] == "redis" and health["storage_ok"], health
 print("Redis OK")'
@@ -125,7 +129,10 @@ print("Redis OK")'
 переносит на него тег `edge`, только если проверки прошли и коммит всё ещё
 находится на вершине `main`. Собираются `linux/amd64` и `linux/arm64` (Raspberry Pi, Mac на ARM).
 Контейнер работает не от root, кеш вопросов живёт в томе `/data`, healthcheck
-ходит на `/kremle/health`.
+ходит на `/kremle/health`. Compose передаёт переменную `KREMLE_OPS_TOKEN` из
+окружения и использует проверку из образа. Если токен задан, проверка добавляет
+его в заголовок Authorization. При отказе хранилища ответ 503 считается ошибкой.
+Для проверки из текущих исходников запустите `docker compose up --build`.
 
 Образ — демо/песочница. Для продакшена берите его же, но задайте свой ключ
 (`-e KREMLE_SECRET=...`), смонтируйте кеш вопросов (`kremle-detect questions sync`)

@@ -372,6 +372,25 @@ class TestDiscover:
         ])
         assert ids == ['7']
 
+    def test_empty_api_and_working_fallback(self, sdamgia_html):
+        def get(url):
+            if url.endswith('/newapi/general'):
+                return '{}'
+            assert url.endswith('/problem?id=1001')
+            return sdamgia_html
+
+        assert discover_problem_ids('math', 1, get, include_fallback=False) == []
+        assert discover_problem_ids('math', 1, get) == ['1001']
+        assert fetch_questions('math', limit=1, get=get)[0]['problem_id'] == '1001'
+
+    def test_links_without_seed_padding(self):
+        def get(url):
+            if url.endswith('/newapi/general'):
+                return json.dumps({'larinVariants': [{'href': '/X'}]})
+            return '<a href="/problem?id=7">7</a>'
+
+        assert discover_problem_ids('math', 5, get, include_fallback=False) == ['7']
+
     def test_falls_back_to_seed_window(self):
         def offline(url):
             from urllib.error import URLError

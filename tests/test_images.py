@@ -372,6 +372,25 @@ class TestEngineLocalization:
         assert image['url'] == URL
         assert 'remote_url' not in image
 
+    def test_only_extra_hides_image_questions_without_flag(self, tmp_path):
+        """only_extra минует банк, но задание с рисунком всё равно не должно уйти клиенту."""
+        from kremle_detect.captcha import CaptchaEngine
+
+        image_question = {
+            'q': 'Что на рисунке?', 'opts': ['A', 'B'], 'ans': 0,
+            'images': [{'url': URL, 'alt': ''}],
+        }
+        text_question = {'q': 'Текст', 'opts': ['A', 'B'], 'ans': 0}
+        engine = CaptchaEngine(
+            question_count=1, max_errors=0, secret='test',
+            extra_questions=[image_question, text_question],
+            only_extra=True, questions_images=False,
+            images_cache_dir=str(tmp_path),
+        )
+        challenge = engine.create_challenge()
+        assert [q['q'] for q in challenge.safe_questions] == ['Текст']
+        assert all('images' not in q for q in challenge.safe_questions)
+
     def test_images_flag_off_hides_library_questions(self, tmp_path):
         """Без questions_images задания с рисунком из банка не попадают в капчу."""
         from kremle_detect.questions import get_questions

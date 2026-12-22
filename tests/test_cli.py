@@ -261,3 +261,28 @@ class TestServe:
         run_ok(['serve', '--overlay'], monkeypatch)
 
         assert calls['overlay'] is True
+
+
+@pytest.mark.parametrize('backend', ['memory', 'redis'])
+@pytest.mark.parametrize('n', [0, -1, 1, 10])
+def test_log_limits_match_cli(backend, n, monkeypatch, capsys):
+    from kremle_detect.storage import RedisStorage
+
+    if backend == 'redis':
+        client = pytest.importorskip('fakeredis').FakeRedis()
+        store = RedisStorage(redis_client=client)
+    else:
+        store = MemoryStorage()
+    for ip in ['first', 'second']:
+        store.log_event({'event': 'pass', 'ip': ip})
+
+    if backend == 'redis' and n <= 0:
+        monkeypatch.setattr(client, 'lrange', lambda *args: pytest.fail('Лишнее чтение Redis'))
+    expected = ['second', 'first'][:max(0, n)]
+    assert [row['ip'] for row in store.log_get(n)] == expected
+    monkeypatch.setattr(cli, '_get_storage', lambda args: store)
+    run_ok(['logs', '-n', str(n)], monkeypatch)
+    output = capsys.readouterr().out
+    assert ('Событий нет' in output) == (n <= 0)
+    for ip in ['first', 'second']:
+        assert (ip in output) == (ip in expected)

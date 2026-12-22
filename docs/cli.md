@@ -64,6 +64,8 @@ kremle-detect serve --images                       # задания с рису�
 
 ## Логи событий
 
+При нулевом или отрицательном `-n` команда выводит «Событий нет.» без чтения журнала.
+
 ```bash
 kremle-detect logs -n 200
 kremle-detect logs --no-color

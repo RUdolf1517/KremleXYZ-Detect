@@ -691,7 +691,7 @@ def main():
     # logs
     p_logs = sub.add_parser('logs', help='Показать последние события (detect/pass/fail)')
     p_logs.add_argument('--redis', metavar='URL', help=_REDIS_HELP)
-    p_logs.add_argument('-n', type=int, default=50, help='Количество событий (по умолч. 50)')
+    p_logs.add_argument('-n', type=int, default=50, help='Количество событий (по умолч. 50, при n <= 0 вывод пуст)')
     p_logs.add_argument('--no-color', action='store_true', help='Без цветового выделения')
     p_logs.set_defaults(func=cmd_logs)
 

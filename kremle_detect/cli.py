@@ -306,18 +306,20 @@ def cmd_questions_sync(args):
     print(f'Скачиваю вопросы: {", ".join(cats)} (до {args.limit} на категорию)...')
     if ids:
         print(f'  задания: {", ".join(ids)}')
+    # --download включает --images; признак считаем один раз для обеих веток.
+    allow_images = args.images or args.download
     if args.dry_run:
         from .questions.sdamgia import fetch_questions
         for cat in cats:
             questions = fetch_questions(
                 cat, limit=args.limit, problem_ids=ids or None,
-                allow_images=args.images,
+                allow_images=allow_images,
             )
             print(f'  {cat}: {len(questions)} вопрос(ов) — кеш не записан (--dry-run)')
         return
 
     result = sync(cats, limit=args.limit, cache_dir=args.cache_dir,
-                  problem_ids=ids or None, allow_images=args.images or args.download)
+                  problem_ids=ids or None, allow_images=allow_images)
     if not result:
         print('Ничего не скачано. Проверьте сеть и доступность sdamgia.ru.', file=sys.stderr)
         sys.exit(1)

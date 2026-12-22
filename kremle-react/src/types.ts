@@ -12,6 +12,8 @@ export interface KremleSource {
 export interface KremleImage {
   url: string
   alt?: string
+  /** Исходный адрес рисунка при выдаче из локального кеша. */
+  remote_url?: string
 }
 
 export interface KremleQuestion {
@@ -19,6 +21,8 @@ export interface KremleQuestion {
   opts: string[]
   category?: string
   source?: KremleSource
+  /** Происхождение вопроса. В старых ответах может отсутствовать. */
+  source_kind?: 'own' | 'sdamgia'
   problem_id?: string
   /** Картинки условия: у «Решу ЕГЭ» часть заданий без рисунка не решается */
   images?: KremleImage[]

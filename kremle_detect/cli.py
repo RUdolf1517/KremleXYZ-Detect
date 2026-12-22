@@ -278,7 +278,7 @@ def cmd_questions(args):
 
     cats = [category] if category else None
     qs = get_questions(categories=cats, count=count, shuffle=not no_shuffle, source=source,
-                       mixed_ratio=mixed_ratio)
+                       mixed_ratio=mixed_ratio, cache_dir=getattr(args, 'cache_dir', None))
     if not qs:
         print('Вопросов нет. Для загрузки из «Решу ЕГЭ»: kremle-detect questions sync',
               file=sys.stderr)
@@ -565,6 +565,7 @@ def main():
                         help='Категория вопросов')
     q_show.add_argument('--count', '-n', type=int, default=5,
                         help='Количество вопросов (по умолч. 5)')
+    q_show.add_argument('--cache-dir', metavar='PATH', help='Каталог кеша вопросов')
     q_show.add_argument('--no-shuffle', action='store_true', help='Не перемешивать')
     q_show.add_argument('--source',
                         choices=['auto', 'own', 'builtin', 'sdamgia', 'own+sdamgia'],

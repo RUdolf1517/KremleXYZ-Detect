@@ -186,9 +186,9 @@ class TestAsyncRedis:
             assert await storage.blacklist_check('1.2.3.4') is True
             assert await storage.whitelist_check('5.6.7.8') is True
             assert await storage.blacklist_check('5.6.7.8') is False
-            # ttl<=0 не должен создавать вечную запись через setex(0)
+            # Нулевой TTL означает запись без истечения.
             await storage.blacklist_add('9.9.9.9', 0)
-            assert fake.data['kremle:blacklist:9.9.9.9'][1] > 0
+            assert fake.data['kremle:blacklist:9.9.9.9'][1] is None
 
         run(scenario())
 
@@ -210,3 +210,34 @@ class TestAsyncRedis:
     def test_requires_url_or_client(self):
         with pytest.raises(ValueError, match='url'):
             AsyncRedisStorage()
+
+
+@pytest.mark.parametrize('backend', ['memory', 'redis', 'async_redis'])
+def test_set_ttl_contract(backend):
+    from kremle_detect.storage import RedisStorage
+
+    async def scenario():
+        if backend == 'memory':
+            store = AsyncStorageAdapter(MemoryStorage())
+        elif backend == 'redis':
+            client = pytest.importorskip('fakeredis').FakeRedis()
+            store = AsyncStorageAdapter(RedisStorage(redis_client=client))
+        else:
+            client = pytest.importorskip('fakeredis.aioredis').FakeRedis()
+            store = AsyncRedisStorage(redis_client=client)
+
+        try:
+            assert await store.ttl('key') is None
+            for permanent in (None, 0):
+                await store.set('key', {'v': 1}, 60)
+                assert 0 < await store.ttl('key') <= 60
+                await store.set('key', {'v': 2}, permanent)
+                assert await store.get('key') == {'v': 2}
+                assert await store.ttl('key') == 0
+            await store.delete('key')
+            assert await store.ttl('key') is None
+        finally:
+            if backend == 'async_redis':
+                await store.aclose()
+
+    run(scenario())

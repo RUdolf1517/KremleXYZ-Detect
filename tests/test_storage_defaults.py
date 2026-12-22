@@ -126,6 +126,7 @@ class TestRedisTtl:
     @pytest.mark.parametrize('raw, expected', [
         (-2, None),   # ключа нет
         (-1, 0),      # ключ бессрочный
+        (0, 1),       # осталось меньше секунды
         (42, 42),     # остаток в секундах
     ])
     def test_ttl_maps_redis_answers(self, raw, expected):

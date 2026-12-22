@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """Тесты ядра капчи."""
 
-import time
-
 from kremle_detect import CaptchaEngine, MemoryStorage
 from kremle_detect.captcha import Challenge
 
@@ -274,9 +272,8 @@ class TestStorage:
     def test_memory_storage_ttl(self):
         s = MemoryStorage()
         s.set('k2', {'a': 1}, ttl=0)
-        # TTL=0 → уже истёк
-        time.sleep(0.01)
-        assert s.get('k2') is None
+        assert s.get('k2') == {'a': 1}
+        assert s.ttl('k2') == 0
 
     def test_memory_storage_delete(self):
         s = MemoryStorage()

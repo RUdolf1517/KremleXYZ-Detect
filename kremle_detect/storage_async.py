@@ -24,7 +24,7 @@ import asyncio
 import json
 from typing import Any, Optional
 
-from .storage import BaseStorage
+from .storage import BaseStorage, _redis_ttl
 
 try:  # anyio есть у FastAPI/Starlette; при использовании отдельно — fallback
     from anyio import to_thread as _to_thread
@@ -58,8 +58,11 @@ class AsyncStorageAdapter:
         """Исходное синхронное хранилище (его ждёт CaptchaEngine)."""
         return self._storage
 
-    async def set(self, key: str, value: dict, ttl: int) -> None:
+    async def set(self, key: str, value: dict, ttl: Optional[int]) -> None:
         await _run_sync(self._storage.set, key, value, ttl)
+
+    async def ttl(self, key: str) -> Optional[int]:
+        return await _run_sync(self._storage.ttl, key)
 
     async def get(self, key: str) -> Optional[dict]:
         return await _run_sync(self._storage.get, key)
@@ -131,13 +134,16 @@ class AsyncRedisStorage:
     def _key(self, key: str) -> str:
         return f'{self._prefix}{key}'
 
-    async def set(self, key: str, value: dict, ttl: int) -> None:
+    async def set(self, key: str, value: dict, ttl: Optional[int]) -> None:
         # set(..., ex=) вместо setex: setex помечен deprecated в redis-py 6
         payload = json.dumps(value, ensure_ascii=False)
         if ttl and ttl > 0:
             await self._redis.set(self._key(key), payload, ex=ttl)
         else:
             await self._redis.set(self._key(key), payload)
+
+    async def ttl(self, key: str) -> Optional[int]:
+        return _redis_ttl(await self._redis.ttl(self._key(key)))
 
     async def get(self, key: str) -> Optional[dict]:
         raw = await self._redis.get(self._key(key))
@@ -166,11 +172,7 @@ class AsyncRedisStorage:
             return 0
 
     async def blacklist_add(self, ip: str, ttl: int) -> None:
-        await self._redis.set(
-            self._key(f'blacklist:{ip}'),
-            json.dumps({'ip': ip}),
-            ex=ttl if ttl > 0 else 86400 * 365 * 10,
-        )
+        await self.set(f'blacklist:{ip}', {'ip': ip}, ttl if ttl > 0 else None)
 
     async def blacklist_check(self, ip: str) -> bool:
         return await self._redis.exists(self._key(f'blacklist:{ip}')) == 1
@@ -179,9 +181,7 @@ class AsyncRedisStorage:
         return await self._redis.exists(self._key(f'whitelist:{ip}')) == 1
 
     async def whitelist_add(self, ip: str) -> None:
-        await self._redis.set(
-            self._key(f'whitelist:{ip}'), json.dumps({'ip': ip}), ex=86400 * 365 * 10
-        )
+        await self.set(f'whitelist:{ip}', {'ip': ip}, None)
 
     async def log_event(self, event: dict) -> None:
         rk = self._key(self._LOG_KEY)

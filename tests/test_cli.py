@@ -286,3 +286,16 @@ def test_log_limits_match_cli(backend, n, monkeypatch, capsys):
     assert ('Событий нет' in output) == (n <= 0)
     for ip in ['first', 'second']:
         assert (ip in output) == (ip in expected)
+
+
+def test_expiring_blacklist_entry_is_not_permanent(storage, monkeypatch, capsys):
+    import time
+
+    monkeypatch.setattr(time, 'time', lambda: 100.0)
+    storage.blacklist_add('192.0.2.1', ttl=1)
+    monkeypatch.setattr(time, 'time', lambda: 100.9)
+    run_ok(['blacklist', 'list'], monkeypatch)
+    text = capsys.readouterr().out
+    assert 'осталось' in text and 'навсегда' not in text
+    monkeypatch.setattr(time, 'time', lambda: 101.0)
+    assert not storage.blacklist_check('192.0.2.1')

@@ -409,7 +409,8 @@ class CaptchaEngine:
 
     # ── Политика сегментов ───────────────────────────────────────────────────
 
-    def decide(self, detect_result) -> Decision:
+    def decide(self, detect_result, *, pending_reason: Optional[str] = None,
+               pending_overrides_monitor: bool = False) -> Decision:
         """
         Решает, что делать с запросом, и учитывает метрики.
 
@@ -429,14 +430,16 @@ class CaptchaEngine:
             client_hints=getattr(detect_result, 'client_hints', False),
         ))
 
-        if not hits:
+        if not hits and not pending_reason:
             self.metrics.count_allow()
             return Decision(ALLOW, None)
 
         action = ALLOW
+        main_reason = hits[0] if hits else None
         for reason in hits:
             candidate = self.policy.get(reason, CHALLENGE)
             if candidate != ALLOW:
+                main_reason = reason
                 action = candidate
                 break
 
@@ -447,9 +450,14 @@ class CaptchaEngine:
                 action = MONITOR
 
         for reason in hits:
-            self.metrics.count_detect(reason, action)
+            self.metrics.count_signal(reason)
 
-        main_reason = getattr(detect_result, 'reason', None) or hits[0]
+        # Декоратор Flask требует завершить уже начатую капчу даже при monitor.
+        if pending_reason and (action == ALLOW or (pending_overrides_monitor and action == MONITOR)):
+            self.metrics.count_action(CHALLENGE)
+            return Decision(CHALLENGE, pending_reason, from_session=True)
+
+        self.metrics.count_action(action)
         if action == MONITOR:
             logger.info(
                 'Shadow detect (monitor): reason=%s sample_rate=%.2f',
@@ -467,7 +475,7 @@ class CaptchaEngine:
         Единственное место, где решение попадает в журнал: ``decide()`` IP не
         знает, поэтому событие пишется здесь — с IP, причиной и действием.
         """
-        if decision.action == ALLOW or decision.reason is None:
+        if decision.from_session or decision.action == ALLOW or decision.reason is None:
             return
         self.storage.log_event({
             'ts': time.time(),

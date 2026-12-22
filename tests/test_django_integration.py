@@ -172,6 +172,28 @@ class TestViews:
         assert '"token"' in body
         assert response['Cache-Control'].startswith('no-store')
 
+    @override_settings(KREMLE_RATE_LIMIT=1, KREMLE_RATE_WINDOW=37)
+    def test_verify_rate_limit(self):
+        engine = django_ext._get_engine(dj_settings)
+        view = self.patterns()['kremle_verify']
+
+        def submit():
+            token = engine.create_challenge().token
+            request = make_request(path='/kremle/verify/', method='post')
+            request._body = json.dumps({'token': token, 'answers': {'0': 99}}).encode()
+            return view(request)
+
+        wrong = submit()
+        assert wrong.status_code == 200
+        assert 'Retry-After' not in wrong.headers
+        limited = submit()
+        assert limited.status_code == 429
+        assert limited.headers['Retry-After'] == '37'
+        assert 'no-store' in limited.headers['Cache-Control']
+        assert json.loads(limited.content) == {
+            'passed': False, 'errors': -1, 'total': 0, 'error': 'rate_limited', 'redirect': None,
+        }
+
     def test_challenge_rate_limit(self):
         view = self.patterns()['kremle_challenge']
         with override_settings(KREMLE_CHALLENGE_RATE_LIMIT=1):

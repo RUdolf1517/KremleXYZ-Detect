@@ -83,6 +83,7 @@ from ._common import (
     ops_token_from_env,
     ops_unauthorized_headers,
     render_captcha_html,
+    verify_status,
     warn_ops_open_once,
 )
 
@@ -266,12 +267,13 @@ class KremleDjangoMiddleware:
             return self._plain_blocked()
 
         detection = detect_from_request(request)
-        decision = engine.decide(detection)
-        engine.record_decision(decision, ip=ip)
-
         sticky = getattr(settings, 'KREMLE_STICKY_REFERRER', True)
         sticky_ttl = getattr(settings, 'KREMLE_STICKY_TTL', DEFAULT_PENDING_TTL)
         overlay = getattr(settings, 'KREMLE_OVERLAY', False)
+
+        pending = pending_reason(request.session, sticky_ttl) if sticky or overlay else None
+        decision = engine.decide(detection, pending_reason=pending)
+        engine.record_decision(decision, ip=ip)
 
         if decision.action == 'monitor':
             return self.get_response(request)
@@ -285,23 +287,17 @@ class KremleDjangoMiddleware:
                 # «Поверх страницы»: долг ставим при любом сигнале, а переход
                 # по ссылке пропускаем — модальное окно покажет капчу, данные
                 # останутся за ней.
-                mark_pending(request.session, decision.reason, sticky_ttl)
+                if not decision.from_session:
+                    mark_pending(request.session, decision.reason, sticky_ttl)
                 if self._is_document(request):
                     return self.get_response(request)
             elif sticky and detection.referrer:
                 # Referer поисковика приходит только с первым запросом: без
                 # записи в сессии капча обходится стиранием её адреса.
-                mark_pending(request.session, decision.reason, sticky_ttl)
+                if not decision.from_session:
+                    mark_pending(request.session, decision.reason, sticky_ttl)
             return self._challenge(request, redirect, JsonResponse, settings,
                                    decision.reason)
-
-        sticky = sticky or overlay
-        reason = pending_reason(request.session, sticky_ttl) if sticky else None
-        if reason:
-            engine.metrics.count_detect(reason, 'challenge')
-            if overlay and self._is_document(request):
-                return self.get_response(request)
-            return self._challenge(request, redirect, JsonResponse, settings, reason)
 
         return self.get_response(request)
 
@@ -355,7 +351,7 @@ def kremle_urls():
             # окно лимита известно — говорим клиенту, когда пробовать снова
             return HttpResponse('Слишком много запросов. Попробуйте позже.',
                                 status=429, content_type='text/plain; charset=utf-8',
-                                headers={'Retry-After': str(engine.rate_window)})
+                                headers={'Cache-Control': 'no-store', 'Retry-After': str(engine.rate_window)})
         engine.track_challenge(ip)
 
         as_json = _wants_json(request, settings) or accepts_json(request.META.get('HTTP_ACCEPT', ''))
@@ -429,10 +425,9 @@ def kremle_urls():
         else:
             result['redirect'] = None
 
-        response = JsonResponse(result)
-        for name, value in _captcha_headers(settings).items():
-            response[name] = value
-        return response
+        headers = _captcha_headers(settings)
+        status = verify_status(result, engine.rate_window, headers)
+        return JsonResponse(result, status=status, headers=headers)
 
     @require_GET
     def status(request):

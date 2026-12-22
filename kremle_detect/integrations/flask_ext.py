@@ -47,6 +47,7 @@ from ._common import (
     ops_token_from_env,
     ops_unauthorized_headers,
     render_captcha_html,
+    verify_status,
     warn_ops_open_once,
     wants_json,
 )
@@ -441,7 +442,9 @@ class KremleFlask:
             else:
                 result['redirect'] = None
 
-            return jsonify(result), 200, cap_headers()
+            headers = cap_headers()
+            status = verify_status(result, engine.rate_window, headers)
+            return jsonify(result), status, headers
 
         @bp.route('/status')
         def status():
@@ -582,7 +585,9 @@ class KremleFlask:
             return self._blocked_response('blacklisted')
 
         detection = detect_from_request(request)
-        decision = self._engine.decide(detection)
+        sticky = self.sticky_referrer or self.overlay
+        pending = pending_reason(session, self.sticky_ttl) if sticky else None
+        decision = self._engine.decide(detection, pending_reason=pending)
         self._engine.record_decision(decision, ip=ip)
 
         if decision.action == 'monitor':
@@ -597,26 +602,17 @@ class KremleFlask:
                 # только по рефереру — по нему окно и понимает, что показывать
                 # капчу. Переход по ссылке пропускаем (оболочка сайта), всё
                 # остальное — данные, их без капчи не отдаём.
-                mark_pending(session, decision.reason, self.sticky_ttl)
+                if not decision.from_session:
+                    mark_pending(session, decision.reason, self.sticky_ttl)
                 if self._is_document():
                     return None
             elif self.sticky_referrer and detection.referrer:
                 # Referer поисковика — сигнал одноразовый: в следующем запросе
                 # его уже нет. Запоминаем «долг капчи» в сессии, иначе
                 # достаточно стереть /kremle/challenge из адресной строки.
-                mark_pending(session, decision.reason, self.sticky_ttl)
+                if not decision.from_session:
+                    mark_pending(session, decision.reason, self.sticky_ttl)
             return self._challenge_response(decision.reason)
-
-        # Сигналов нет, но сессия помнит, что капчу так и не прошли, —
-        # держим её, пока не пройдут.
-        sticky = self.sticky_referrer or self.overlay
-        reason = pending_reason(session, self.sticky_ttl) if sticky else None
-        if reason:
-            self._engine.metrics.count_detect(reason, 'challenge')
-            session[NEXT_KEY] = request.url
-            if self.overlay and self._is_document():
-                return None
-            return self._challenge_response(reason)
         return None
 
     def is_detected(self) -> bool:
@@ -653,7 +649,11 @@ class KremleFlask:
                 return self._blocked_response('blacklisted')
 
             detection = detect_from_request(request)
-            decision = self._engine.decide(detection)
+            sticky = self.sticky_referrer or self.overlay
+            pending = pending_reason(session, self.sticky_ttl) if sticky else None
+            decision = self._engine.decide(
+                detection, pending_reason=pending, pending_overrides_monitor=True,
+            )
             self._engine.record_decision(decision, ip=ip)
 
             if decision.action == 'block':
@@ -661,20 +661,14 @@ class KremleFlask:
             if decision.action == 'challenge':
                 session[NEXT_KEY] = request.url
                 if self.overlay:
-                    mark_pending(session, decision.reason, self.sticky_ttl)
+                    if not decision.from_session:
+                        mark_pending(session, decision.reason, self.sticky_ttl)
                     if self._is_document():
                         return f(*args, **kwargs)
                 elif self.sticky_referrer and detection.referrer:
-                    mark_pending(session, decision.reason, self.sticky_ttl)
+                    if not decision.from_session:
+                        mark_pending(session, decision.reason, self.sticky_ttl)
                 return self._challenge_response(decision.reason)
-
-            sticky = self.sticky_referrer or self.overlay
-            reason = pending_reason(session, self.sticky_ttl) if sticky else None
-            if reason:
-                session[NEXT_KEY] = request.url
-                if self.overlay and self._is_document():
-                    return f(*args, **kwargs)
-                return self._challenge_response(reason)
             return f(*args, **kwargs)
 
         return wrapper

@@ -125,8 +125,7 @@ class MemoryStorage(BaseStorage):
         self._events: collections.deque = collections.deque(maxlen=self._LOG_MAX)
 
     def set(self, key: str, value: dict, ttl: Optional[int]) -> None:
-        # ttl=None — бессрочно; ttl=0 — уже просрочено (историческое поведение)
-        expires_at = time.time() + ttl if ttl is not None else None
+        expires_at = time.time() + ttl if ttl else None
         self._data[key] = (value, expires_at)
         self._cleanup()
 
@@ -135,7 +134,7 @@ class MemoryStorage(BaseStorage):
         if entry is None:
             return None
         value, expires_at = entry
-        if expires_at is not None and time.time() > expires_at:
+        if expires_at is not None and time.time() >= expires_at:
             del self._data[key]
             return None
         return value
@@ -146,7 +145,7 @@ class MemoryStorage(BaseStorage):
     def increment(self, key: str, ttl: Optional[int] = None) -> int:
         expires_at = None if ttl is None else time.time() + ttl
         entry = self._data.get(key)
-        alive = entry is not None and (entry[1] is None or time.time() <= entry[1])
+        alive = entry is not None and (entry[1] is None or time.time() < entry[1])
         if entry is None or not alive:
             self._data[key] = ({'count': 1}, expires_at)
             return 1
@@ -159,7 +158,7 @@ class MemoryStorage(BaseStorage):
         if entry is None:
             return 0
         value, expires_at = entry
-        if expires_at is not None and time.time() > expires_at:
+        if expires_at is not None and time.time() >= expires_at:
             del self._data[key]
             return 0
         return int(value.get('count', 0))
@@ -170,7 +169,7 @@ class MemoryStorage(BaseStorage):
         return [
             k[len(prefix):]
             for k, (_, exp) in list(self._data.items())
-            if k.startswith(prefix) and (exp is None or now <= exp)
+            if k.startswith(prefix) and (exp is None or now < exp)
         ]
 
     def whitelist_list(self) -> list:
@@ -179,7 +178,7 @@ class MemoryStorage(BaseStorage):
         return [
             k[len(prefix):]
             for k, (_, exp) in list(self._data.items())
-            if k.startswith(prefix) and (exp is None or now <= exp)
+            if k.startswith(prefix) and (exp is None or now < exp)
         ]
 
     def ttl(self, key: str) -> Optional[int]:
@@ -193,7 +192,7 @@ class MemoryStorage(BaseStorage):
         if remaining <= 0:
             del self._data[key]
             return None
-        return int(remaining)
+        return max(1, int(remaining))
 
     def log_event(self, event: dict) -> None:
         self._events.appendleft(event)
@@ -209,10 +208,19 @@ class MemoryStorage(BaseStorage):
         self._last_cleanup = now
         expired = [
             k for k, (_, exp) in self._data.items()
-            if exp is not None and now > exp
+            if exp is not None and now >= exp
         ]
         for k in expired:
             del self._data[k]
+
+
+def _redis_ttl(raw: int) -> Optional[int]:
+    """Redis возвращает 0 для ещё живого ключа с остатком меньше секунды."""
+    if raw == -2:
+        return None
+    if raw == -1:
+        return 0
+    return max(1, int(raw))
 
 
 class RedisStorage(BaseStorage):
@@ -250,7 +258,7 @@ class RedisStorage(BaseStorage):
 
     def set(self, key: str, value: dict, ttl: Optional[int]) -> None:
         payload = json.dumps(value, ensure_ascii=False)
-        if ttl is None:
+        if ttl is None or ttl == 0:
             self._redis.set(self._key(key), payload)
         else:
             # setex объявлен deprecated в redis-py 6 — set(..., ex=) делает то же
@@ -297,12 +305,7 @@ class RedisStorage(BaseStorage):
             return 0
 
     def ttl(self, key: str) -> Optional[int]:
-        raw = self._redis.ttl(self._key(key))
-        if raw == -2:
-            return None
-        if raw == -1:
-            return 0
-        return int(raw)
+        return _redis_ttl(self._redis.ttl(self._key(key)))
 
     def _scan_suffix(self, ns: str) -> list:
         """Вернуть всё что идёт после kremle:{ns}: для найденных ключей."""

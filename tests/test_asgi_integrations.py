@@ -154,6 +154,31 @@ class TestGuardDecisions:
         response = asyncio.new_event_loop().run_until_complete(core.guard(request))
         assert response.status == 302
 
+    def test_verify_rate_limit(self):
+        import asyncio
+        import json
+
+        core = make_core(rate_limit=1, rate_window=37)
+
+        def submit():
+            token = core.engine.create_challenge().token
+            request = ASGIRequest(
+                {'type': 'http', 'method': 'POST', 'client': ('203.0.113.9', 1), 'session': {}},
+                body=json.dumps({'token': token, 'answers': {'0': 99}}).encode(),
+            )
+            return asyncio.run(core.verify(request))
+
+        wrong = submit()
+        assert wrong.status == 200
+        assert 'Retry-After' not in wrong.headers
+        limited = submit()
+        assert limited.status == 429
+        assert limited.headers['Retry-After'] == '37'
+        assert 'no-store' in limited.headers['Cache-Control']
+        assert json.loads(limited.body) == {
+            'passed': False, 'errors': -1, 'total': 0, 'error': 'rate_limited', 'redirect': None,
+        }
+
     def test_challenge_rate_limit_is_429(self):
         core = make_core(challenge_rate_limit=1)
         import asyncio

@@ -117,7 +117,7 @@ class TestEngineDecide:
         engine = make_engine(policy={'yandex_bot': 'allow', 'yandex_browser': 'block'})
         decision = engine.decide(detect({'User-Agent': 'YandexBot/3.0 YaBrowser/24.1'}))
         assert decision.action == BLOCK
-        assert decision.reason == 'yandex_bot'
+        assert decision.reason == 'yandex_browser'
 
     def test_shadow_event_is_written_once(self):
         """decide() и record_decision() не должны писать два события на один отказ.

@@ -73,12 +73,14 @@ def validate_sample_rate(value) -> float:
 class Decision:
     """Что делать с конкретным запросом."""
 
-    __slots__ = ('action', 'reason', 'sampled')
+    __slots__ = ('action', 'reason', 'sampled', 'from_session')
 
-    def __init__(self, action: str, reason: Optional[str], sampled: bool = True):
+    def __init__(self, action: str, reason: Optional[str], sampled: bool = True,
+                 *, from_session: bool = False):
         self.action = action
         self.reason = reason
         self.sampled = sampled
+        self.from_session = from_session
 
     @property
     def should_block(self) -> bool:
@@ -93,12 +95,15 @@ class Decision:
         return self.action != ALLOW
 
     def __repr__(self) -> str:
-        return f'Decision(action={self.action!r}, reason={self.reason!r}, sampled={self.sampled})'
+        return (f'Decision(action={self.action!r}, reason={self.reason!r}, '
+               f'sampled={self.sampled}, from_session={self.from_session})')
 
     def __eq__(self, other) -> bool:
         if not isinstance(other, Decision):
             return NotImplemented
-        return (self.action, self.reason, self.sampled) == (other.action, other.reason, other.sampled)
+        return (self.action, self.reason, self.sampled, self.from_session) == (
+            other.action, other.reason, other.sampled, other.from_session,
+        )
 
 
 def reasons_from_hits(browser: bool, bot: bool, referrer: bool, client_hints: bool) -> Iterable[str]:

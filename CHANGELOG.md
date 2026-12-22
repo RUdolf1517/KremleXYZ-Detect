@@ -14,7 +14,7 @@
 - Синхронизация вопросов и картинок использует уникальные временные файлы. Запись картинки и метаданных защищена от конкурирующих писателей.
 - FastAPI учитывает `root_path` при переходе к капче и обработке служебных маршрутов.
 - Демо-образ включает клиент Redis для запуска с профилем Compose.
-- Рисунки «Решу ЕГЭ» без явной схемы разбираются по стандартным правилам URL. Раньше адрес `//cdn.example.test/extra.png` склеивался с адресом страницы и получал `https://example.invalid//cdn.example.test/extra.png`. Относительные `/img/a.png` и `img/a.png`, абсолютные адреса и `data:` теперь тоже разрешаются стандартно. `tests/test_sdamgia.py::TestImages::test_relative_image_urls_resolved_by_standard_rules`.
+- Рисунки «Решу ЕГЭ» без явной схемы разбираются по стандартным правилам URL. Раньше адрес `//cdn.example.test/extra.png` склеивался с адресом страницы и получал `https://example.invalid//cdn.example.test/extra.png`. Относительные `/img/a.png` и `img/a.png`, абсолютные адреса и `data:` теперь тоже разрешаются стандартно. `tests/test_sdamgia.py::TestImages::test_relative_image_urls_resolved_by_standard_rules`. Адрес, который не разбирается (например, `//[bad`), пропускает задание целиком и не прерывает выборку.
 
 ## [2.14.2] — 2026-12-21
 

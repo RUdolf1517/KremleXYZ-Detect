@@ -352,7 +352,12 @@ def parse_problem_html(html: str, base_url: Optional[str] = None) -> Optional[di
         url = image['url']
         if base_url:
             # Стандартные правила URL: //host/path, /path, path, абсолютные и data:
-            url = urljoin(base_url, url)
+            try:
+                url = urljoin(base_url, url)
+            except ValueError:
+                # Битый адрес (например, «//[bad») — условие без рисунка теряет смысл,
+                # поэтому пропускаем всё задание, а не падаем на всей выборке.
+                return None
         if url in seen:
             continue
         seen.add(url)

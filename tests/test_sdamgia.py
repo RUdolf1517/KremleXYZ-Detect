@@ -93,6 +93,27 @@ class TestImages:
             'data:image/png;base64,AAAA',
         ]
 
+    def test_malformed_image_url_skips_task(self):
+        html = (
+            '<div class="prob_maindiv"><div class="pbody">Условие'
+            '<img src="//[bad" alt=""></div>'
+            '<div class="answer">Ответ: 1</div></div>'
+        )
+        assert parse_problem_html(html, base_url='https://x.test') is None
+
+    def test_malformed_image_url_does_not_stop_fetch(self, sdamgia_html):
+        bad = (
+            '<div class="prob_maindiv"><div class="pbody">Условие'
+            '<img src="//[bad" alt=""></div>'
+            '<div class="answer">Ответ: 1</div></div>'
+        )
+        pages = {'1': bad, '2': sdamgia_html}
+        questions = fetch_questions(
+            'math', limit=1, problem_ids=['1', '2'],
+            get=lambda url: pages[url.rsplit('=', 1)[1]], allow_images=True,
+        )
+        assert [q['problem_id'] for q in questions] == ['2']
+
     def test_condition_images_nested_in_nobreak(self):
         html = (
             '<div class="prob_maindiv">'

@@ -344,17 +344,31 @@ scrape_configs:
 приложению нужна собственная очередь.
 
 ```python
-def on_detect(ip, reason, path):
-    log.info('%s: %s на %s', ip, reason, path)
+import os
+from flask import Flask, request
+from kremle_detect.integrations.flask_ext import KremleFlask
+
+app = Flask(__name__)
+app.secret_key = os.environ['KREMLE_SECRET']
+
+def on_detect(result, ip):
+    app.logger.info('Сигнал %s от %s на %s', result.reason, ip, request.path)
 
 def on_pass(ip, errors, total):
-    log.info('%s прошёл (%s/%s)', ip, errors, total)
+    app.logger.info('%s прошёл капчу (%s/%s)', ip, errors, total)
 
 def on_fail(ip, errors, total):
-    log.warning('%s завалил (%s/%s)', ip, errors, total)
+    app.logger.warning('%s не прошёл капчу (%s/%s)', ip, errors, total)
 
 KremleFlask(app, on_detect=on_detect, on_pass=on_pass, on_fail=on_fail)
 ```
+
+При решении показать капчу или заблокировать запрос `on_detect(result, ip)`
+получает объект с полем `reason` и IP клиента. Путь доступен через
+`flask.request.path` в контексте запроса. Исключение из `on_detect`
+прерывает обработку запроса. Если сбой внешнего сервиса допустим, обработайте
+его внутри функции. Исключения из `on_pass` и `on_fail` движок записывает
+в журнал и возвращает результат проверки.
 
 Библиотека пишет в логгер `kremle`:
 

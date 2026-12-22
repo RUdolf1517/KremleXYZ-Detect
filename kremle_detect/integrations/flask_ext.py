@@ -107,7 +107,7 @@ class KremleFlask:
         rate_window: окно rate limit в секундах
         whitelist: список IP/CIDR, которые не проверяются
         template: путь к кастомному HTML-шаблону капчи
-        on_detect: callback(detect_result, ip) — при детекции
+        on_detect: callback(result, ip), причина в result.reason. Исключения передаются вызывающему коду.
         on_pass: callback(ip, errors, total) — при прохождении
         on_fail: callback(ip, errors, total) — при провале
         extra_questions: свои вопросы

@@ -175,7 +175,11 @@ body {
     <div class="qnum"    id="qnum" aria-live="polite"></div>
     <div class="qtext"   id="qtext" tabindex="-1"></div>
     <div class="options" id="opts" role="radiogroup" aria-labelledby="qtext"></div>
-    <div class="feedback" id="fb"></div>
+    <div class="feedback" id="fb" role="status"></div>
+    <div id="recovery" hidden>
+      <button type="button" class="btn-retry" id="resend">Повторить отправку</button>
+      <button type="button" class="btn-retry" id="restart">Получить новые вопросы</button>
+    </div>
     <button class="btn-next" id="btnNext">Следующий →</button>
   </div>
 
@@ -424,7 +428,17 @@ document.getElementById('btnNext').onclick = function() {
   }
 };
 
+var sending = false;
+var finished = false;
+var recovery = document.getElementById('recovery');
+var resend = document.getElementById('resend');
+resend.onclick = sendAnswers;
+document.getElementById('restart').onclick = function() { location.reload(); };
+
 function sendAnswers() {
+  if (sending || finished) return;
+  sending = true;
+  recovery.hidden = true;
   document.getElementById('prog').style.width = '100%';
   document.getElementById('btnNext').style.display = 'none';
   var fb = document.getElementById('fb');
@@ -436,10 +450,22 @@ function sendAnswers() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token: TOKEN, answers: answers, fingerprint: fingerprint })
   })
-  .then(function(r) { return r.json(); })
-  .then(function(data) { showResult(data); })
+  .then(function(r) {
+    if (r.status >= 500) throw new Error('HTTP ' + r.status);
+    return r.json();
+  })
+  .then(function(data) {
+    if (!data || (typeof data.passed !== 'boolean' && !data.error)) {
+      throw new Error('Invalid response');
+    }
+    showResult(data);
+  })
   .catch(function() {
-    document.getElementById('fb').textContent = 'Ошибка соединения. Попробуйте ещё раз.';
+    if (finished) return;
+    sending = false;
+    fb.textContent = 'Не удалось получить результат. Повторите отправку или получите новые вопросы.';
+    recovery.hidden = false;
+    resend.focus();
   });
 }
 
@@ -523,6 +549,8 @@ function resultText(data) {
 }
 
 function showResult(data) {
+  if (finished) return;
+  finished = true;
   stopTimer();
   document.getElementById('quiz').style.display = 'none';
   var res = document.getElementById('result');

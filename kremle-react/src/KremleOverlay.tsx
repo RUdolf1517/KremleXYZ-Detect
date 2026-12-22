@@ -25,7 +25,7 @@ const overlayStyle: Record<string, CSSProperties> = {
   },
 }
 
-export interface KremleOverlayProps extends KremleChallengeProps {
+export interface KremleOverlayProps extends Omit<KremleChallengeProps, 'redirectOnPass'> {
   /** URL статуса: по нему компонент понимает, что капча ещё не пройдена */
   statusUrl?: string
   /** Проверять статус при монтировании. Default: true */
@@ -34,8 +34,6 @@ export interface KremleOverlayProps extends KremleChallengeProps {
   open?: boolean
   /** Перезагрузить страницу после прохождения. Default: true */
   reloadOnPass?: boolean
-  /** Свой fetch (тесты, SSR, нестандартный транспорт) */
-  fetchImpl?: typeof fetch
   /** Вызывается после успешного прохождения, до перезагрузки */
   onSolved?: (result: KremleResult) => void
 }
@@ -147,6 +145,8 @@ export function KremleOverlay({
         <KremleChallenge
           {...challengeProps}
           className={className}
+          fetchImpl={doFetch}
+          redirectOnPass={false}
           onPass={handlePass}
           onError={onError}
         />

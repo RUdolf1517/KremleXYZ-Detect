@@ -39,6 +39,7 @@ function App() {
     <KremleChallenge
       challengeUrl="/kremle/challenge"
       verifyUrl="/kremle/verify"
+      redirectOnPass={false}
       onPass={() => window.location.reload()}
       onFail={(r) => console.log(`ошибок: ${r.errors}/${r.total}`)}
     />
@@ -57,9 +58,19 @@ import { KremleOverlay } from 'kremle-react'
 <KremleOverlay onSolved={() => refetch()} reloadOnPass={false} />
 ```
 
-Пропсы: `statusUrl`, `checkOnMount`, `open` (управляемый режим), `reloadOnPass`,
-`fetchImpl`, `onSolved` — плюс всё, что принимает `KremleChallenge`. Работает
-вместе с серверным `overlay=True`: страница остаётся на месте, данные — нет.
+Для `KremleOverlay` включите на сервере `overlay=True`. Окно запрашивает
+`statusUrl` при монтировании. Для ручного управления используйте `open`.
+При успехе окно закрывается и вызывает `onPass` и `onSolved`. По умолчанию
+оно один раз перезагружает текущую страницу. С `reloadOnPass={false}` адрес и
+состояние страницы сохраняются даже при наличии `redirect` в ответе сервера.
+
+Отдельный `KremleChallenge` по умолчанию переходит по `redirect`.
+Укажите `redirectOnPass={false}`, если навигацией управляет приложение.
+
+Параметр `fetchImpl` задаёт транспорт для всех запросов окна, формы и хука.
+При ошибке загрузки или пустом списке вопросов кнопка «повторить загрузку»
+запрашивает новое задание без сброса сессии.
+
 Подробности — [Капча поверх страницы](overlay.md).
 
 ## Свой UI на хуке

@@ -218,6 +218,8 @@ export function createWidget(target, options = {}) {
   host.appendChild(root)
 
   let timerId = null
+  let timerLabel = null
+  let generation = 0
 
   function stopTimer() {
     if (timerId !== null) {
@@ -231,9 +233,17 @@ export function createWidget(target, options = {}) {
     return Math.max(0, Math.round((state.expiresAt - Date.now()) / 1000))
   }
 
+  function updateTimer() {
+    if (!timerLabel) return
+    const left = secondsLeft()
+    timerLabel.textContent = `осталось ${formatLeft(left)}`
+    Object.assign(timerLabel.style, left <= 60 ? STYLE.timerWarn : STYLE.timer)
+  }
+
   function render() {
     if (state.destroyed) return
     body.innerHTML = ''
+    timerLabel = null
 
     if (config.description) {
       body.appendChild(node('p', STYLE.description, config.description))
@@ -245,7 +255,10 @@ export function createWidget(target, options = {}) {
     }
 
     if (state.error) {
-      body.appendChild(node('p', STYLE.error, state.error))
+      const error = node('p', STYLE.error, state.error)
+      error.className = 'kremle-error'
+      error.setAttribute('role', 'alert')
+      body.appendChild(error)
     }
 
     if (!state.questions.length) {
@@ -258,31 +271,33 @@ export function createWidget(target, options = {}) {
       return
     }
 
-    const left = secondsLeft()
-    if (config.showTimer && left !== null) {
-      const style = left <= 60 ? STYLE.timerWarn : STYLE.timer
-      body.appendChild(node('p', style, `осталось ${formatLeft(left)}`))
-    }
+    if (!state.result) {
+      if (config.showTimer && state.expiresAt !== null) {
+        timerLabel = node('p')
+        updateTimer()
+        body.appendChild(timerLabel)
+      }
 
-    state.questions.forEach((question, index) => {
-      body.appendChild(renderQuestion(question, index))
-    })
+      state.questions.forEach((question, index) => {
+        body.appendChild(renderQuestion(question, index))
+      })
 
-    const submitButton = node('button', STYLE.button, config.submitText)
-    submitButton.type = 'button'
-    submitButton.className = 'kremle-submit'
-    if (state.submitting) {
-      Object.assign(submitButton.style, STYLE.buttonDisabled)
-      submitButton.disabled = true
-    }
-    submitButton.addEventListener('click', () => void submit())
-    body.appendChild(submitButton)
+      const submitButton = node('button', STYLE.button, config.submitText)
+      submitButton.type = 'button'
+      submitButton.className = 'kremle-submit'
+      if (state.submitting) {
+        Object.assign(submitButton.style, STYLE.buttonDisabled)
+        submitButton.disabled = true
+      }
+      submitButton.addEventListener('click', () => void submit())
+      body.appendChild(submitButton)
 
-    if (!allAnswered()) {
-      body.appendChild(node('p', STYLE.hint, TEXT.unanswered))
-    }
-
-    if (state.result) {
+      if (!allAnswered() && state.error !== TEXT.unanswered) {
+        const hint = node('p', STYLE.hint, TEXT.unanswered)
+        hint.className = 'kremle-unanswered'
+        body.appendChild(hint)
+      }
+    } else {
       const style = { ...STYLE.result, ...(state.result.passed ? STYLE.resultPass : STYLE.resultFail) }
       const box = node('div', style, resultMessage(state.result))
       box.className = 'kremle-result'
@@ -331,6 +346,7 @@ export function createWidget(target, options = {}) {
       const label = node('label', STYLE.label)
       const input = node('input', STYLE.radio)
       input.type = 'radio'
+      input.disabled = state.submitting
       input.name = `kremle-q${index}`
       input.value = String(optionIndex)
       input.checked = state.answers[String(index)] === optionIndex
@@ -342,7 +358,16 @@ export function createWidget(target, options = {}) {
       if (input.checked) Object.assign(label.style, STYLE.labelSelected)
       input.addEventListener('change', () => {
         state.answers[String(index)] = optionIndex
-        render()
+        block.querySelectorAll('label').forEach((item) => {
+          item.style.color = item === label ? STYLE.labelSelected.color : STYLE.label.color
+        })
+        if (allAnswered()) {
+          body.querySelector('.kremle-unanswered')?.remove()
+          if (state.error === TEXT.unanswered) {
+            state.error = null
+            body.querySelector('.kremle-error')?.remove()
+          }
+        }
       })
       block.appendChild(label)
     })
@@ -358,7 +383,14 @@ export function createWidget(target, options = {}) {
   }
 
   async function load() {
+    if (state.destroyed) return
+    const current = ++generation
     stopTimer()
+    state.expiresAt = null
+    state.token = ''
+    state.questions = []
+    state.answers = {}
+    state.submitting = false
     state.loading = true
     state.error = null
     state.result = null
@@ -372,26 +404,27 @@ export function createWidget(target, options = {}) {
         throw new Error(response.status === 429 ? TEXT.rateLimited : `HTTP ${response.status}`)
       }
       const data = await response.json()
-      if (state.destroyed) return
-      state.questions = Array.isArray(data.questions) ? data.questions : []
+      if (state.destroyed || current !== generation) return
+      if (!Array.isArray(data.questions) || !data.questions.length || !data.token) {
+        throw new Error(TEXT.noQuestions)
+      }
+      state.questions = data.questions
       state.token = data.token || ''
       state.sources = Array.isArray(data.sources) ? data.sources : []
       state.attribution = data.attribution || ''
       state.maxErrors = typeof data.max_errors === 'number' ? data.max_errors : undefined
       state.expiresAt =
         typeof data.expires_in === 'number' ? Date.now() + data.expires_in * 1000 : null
-      state.answers = {}
-      if (!state.questions.length) state.error = TEXT.noQuestions
     } catch (e) {
-      if (state.destroyed) return
+      if (state.destroyed || current !== generation) return
       state.error = e && e.message ? e.message : TEXT.network
       state.questions = []
       if (config.onError) config.onError(state.error)
     } finally {
-      if (!state.destroyed) {
+      if (!state.destroyed && current === generation) {
         state.loading = false
         render()
-        startTimer()
+        if (!state.error) startTimer()
       }
     }
   }
@@ -408,31 +441,39 @@ export function createWidget(target, options = {}) {
       if (left !== null && left <= 0) {
         stopTimer()
         if (config.autoReloadOnExpired) void load()
-        else render()
+        else {
+          state.expiresAt = null
+          state.result = { error: 'invalid_token', passed: false }
+          render()
+        }
         return
       }
-      render()
+      updateTimer()
     }, 1000)
   }
 
   async function submit() {
-    if (state.submitting || !state.questions.length) return
+    if (state.destroyed || state.loading || state.submitting || state.result || !state.questions.length) return
     if (!allAnswered()) {
       state.error = TEXT.unanswered
       render()
       return
     }
 
+    const current = generation
+    stopTimer()
     state.submitting = true
     state.error = null
     render()
 
-    const fingerprint = (config.fingerprint || collectFingerprint)({
-      name: honeypotName.value,
-      email: honeypotEmail.value,
-    })
-
+    let preparing = true
     try {
+      const fingerprint = await (config.fingerprint || collectFingerprint)({
+        name: honeypotName.value,
+        email: honeypotEmail.value,
+      })
+      if (state.destroyed || current !== generation) return null
+      preparing = false
       const response = await fetchImpl(config.verifyUrl, {
         method: 'POST',
         credentials: 'include',
@@ -440,8 +481,12 @@ export function createWidget(target, options = {}) {
         body: JSON.stringify({ token: state.token, answers: state.answers, fingerprint }),
       })
       const data = await response.json()
-      if (state.destroyed) return data
-
+      if (state.destroyed || current !== generation) return null
+      if (response.status >= 500 || !data ||
+          (typeof data.passed !== 'boolean' && !data.error)) {
+        throw new Error(TEXT.network)
+      }
+      state.expiresAt = null
       state.result = data
 
       if (data.error === 'invalid_token' && config.autoReloadOnExpired) {
@@ -461,14 +506,15 @@ export function createWidget(target, options = {}) {
       }
       return data
     } catch (e) {
-      if (state.destroyed) return null
-      state.error = TEXT.network
+      if (state.destroyed || current !== generation) return null
+      state.error = preparing ? 'не удалось подготовить проверку — повторите отправку' : TEXT.network
       if (config.onError) config.onError(state.error)
       return null
     } finally {
-      if (!state.destroyed) {
+      if (!state.destroyed && current === generation) {
         state.submitting = false
         render()
+        if (!state.result) startTimer()
       }
     }
   }

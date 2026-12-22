@@ -70,6 +70,35 @@ class TestSync:
         assert '1 вопрос(ов) — кеш не записан' in out
         assert sdamgia.read_cache('math', str(tmp_path)) is None
 
+    def test_download_dry_run_matches_sync_selection(self, monkeypatch, capsys, tmp_path,
+                                                     sdamgia_html_with_image):
+        """--download без явного --images: dry-run и реальная синхронизация
+        выбирают одинаковый состав заданий; dry-run ничего не пишет и не качает."""
+        from kremle_detect import images
+
+        monkeypatch.setattr(sdamgia, 'http_get', lambda url: sdamgia_html_with_image)
+        downloads = []
+
+        def fake_download(url, **kwargs):
+            downloads.append(url)
+            return {'cached': False}
+
+        monkeypatch.setattr(images, 'download_image', fake_download)
+
+        base = ['questions', 'sync', '-c', 'math', '-n', '1', '--ids', '5',
+                '--download', '--cache-dir', str(tmp_path)]
+
+        run_cli_ok(base + ['--dry-run'], monkeypatch)
+        dry_out = capsys.readouterr().out
+        assert '1 вопрос(ов) — кеш не записан' in dry_out
+        assert sdamgia.read_cache('math', str(tmp_path)) is None
+        assert downloads == []
+
+        run_cli_ok(base, monkeypatch)
+        real_out = capsys.readouterr().out
+        assert '1 вопрос(ов) записано в кеш' in real_out
+        assert sdamgia.read_cache('math', str(tmp_path))['questions'][0]['images']
+
     def test_sync_writes_cache(self, monkeypatch, capsys, tmp_path):
         html = ('<div class="prob_maindiv"><div class="pbody">Сколько будет 2+2?</div>'
                 '<div class="answer">Ответ: 4</div></div>')

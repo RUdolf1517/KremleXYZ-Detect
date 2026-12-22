@@ -347,3 +347,11 @@ def blocked_payload(reason: Optional[str] = None) -> dict:
     if reason and reason != BLOCKED_ERROR:
         payload['reason'] = reason
     return payload
+
+
+def verify_status(result: Dict[str, Any], rate_window: int, headers: Dict[str, str]) -> int:
+    """Для отказа по лимиту дополняет заголовки паузой в секундах."""
+    if result.get('error') == 'rate_limited':
+        headers['Retry-After'] = str(rate_window)
+        return 429
+    return 200

@@ -83,6 +83,7 @@ from ._common import (
     ops_token_from_env,
     ops_unauthorized_headers,
     render_captcha_html,
+    verify_status,
     warn_ops_open_once,
 )
 
@@ -350,7 +351,7 @@ def kremle_urls():
             # окно лимита известно — говорим клиенту, когда пробовать снова
             return HttpResponse('Слишком много запросов. Попробуйте позже.',
                                 status=429, content_type='text/plain; charset=utf-8',
-                                headers={'Retry-After': str(engine.rate_window)})
+                                headers={'Cache-Control': 'no-store', 'Retry-After': str(engine.rate_window)})
         engine.track_challenge(ip)
 
         as_json = _wants_json(request, settings) or accepts_json(request.META.get('HTTP_ACCEPT', ''))
@@ -424,10 +425,9 @@ def kremle_urls():
         else:
             result['redirect'] = None
 
-        response = JsonResponse(result)
-        for name, value in _captcha_headers(settings).items():
-            response[name] = value
-        return response
+        headers = _captcha_headers(settings)
+        status = verify_status(result, engine.rate_window, headers)
+        return JsonResponse(result, status=status, headers=headers)
 
     @require_GET
     def status(request):

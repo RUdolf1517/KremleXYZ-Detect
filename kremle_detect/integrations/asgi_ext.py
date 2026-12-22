@@ -67,6 +67,7 @@ from ._common import (
     ops_token_from_env,
     ops_unauthorized_headers,
     render_captcha_html,
+    verify_status,
     warn_ops_open_once,
     wants_json,
 )
@@ -526,7 +527,9 @@ class KremleASGI:
         else:
             result['redirect'] = None
 
-        return json_response(result, headers=captcha_headers(self.csp_policy))
+        headers = captcha_headers(self.csp_policy)
+        status = verify_status(result, engine.rate_window, headers)
+        return json_response(result, status=status, headers=headers)
 
     async def status(self, request: ASGIRequest) -> ASGIResponse:
         state = request.session.get(SESSION_KEY)

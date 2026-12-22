@@ -146,9 +146,9 @@ describe('KremleChallenge', () => {
     expect(await screen.findByText(/осталось 1:0[0-9]/)).toBeTruthy()
   })
 
-  it('для rate_limited показывает понятный текст, а не «ошибок -1 из 0»', async () => {
+  it.each([200, 429])('HTTP %i для rate_limited показывает понятный текст, а не «ошибок -1 из 0»', async (status) => {
     mockFetch({
-      verify: () => jsonResponse({ passed: false, errors: -1, total: 0, error: 'rate_limited' }),
+      verify: () => jsonResponse({ passed: false, errors: -1, total: 0, error: 'rate_limited' }, status),
     })
 
     render(<KremleChallenge />)

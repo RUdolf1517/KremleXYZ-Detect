@@ -47,6 +47,7 @@ from ._common import (
     ops_token_from_env,
     ops_unauthorized_headers,
     render_captcha_html,
+    verify_status,
     warn_ops_open_once,
     wants_json,
 )
@@ -441,7 +442,9 @@ class KremleFlask:
             else:
                 result['redirect'] = None
 
-            return jsonify(result), 200, cap_headers()
+            headers = cap_headers()
+            status = verify_status(result, engine.rate_window, headers)
+            return jsonify(result), status, headers
 
         @bp.route('/status')
         def status():

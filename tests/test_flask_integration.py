@@ -163,6 +163,25 @@ class TestChallengeEndpoint:
         body = app.test_client().get('/kremle/challenge').data
         assert b'"ans"' not in body
 
+    def test_verify_rate_limit(self):
+        app, kremle = make_app(max_errors=0, rate_limit=1, rate_window=37)
+        client = app.test_client()
+
+        def submit():
+            token = kremle.engine.create_challenge().token
+            return client.post('/kremle/verify', json={'token': token, 'answers': {'0': 99}})
+
+        wrong = submit()
+        assert wrong.status_code == 200
+        assert 'Retry-After' not in wrong.headers
+        limited = submit()
+        assert limited.status_code == 429
+        assert limited.headers['Retry-After'] == '37'
+        assert 'no-store' in limited.headers['Cache-Control']
+        assert limited.get_json() == {
+            'passed': False, 'errors': -1, 'total': 0, 'error': 'rate_limited', 'redirect': None,
+        }
+
     def test_challenge_rate_limit(self):
         app, _ = make_app(challenge_rate_limit=1)
         client = app.test_client()

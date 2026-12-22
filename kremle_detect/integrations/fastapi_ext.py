@@ -43,6 +43,7 @@ from ._common import (
     ops_token_from_env,
     ops_unauthorized_headers,
     render_captcha_html,
+    verify_status,
     warn_ops_open_once,
     wants_json,
 )
@@ -425,7 +426,9 @@ class KremleFastAPI:
             else:
                 result['redirect'] = None
 
-            return JSONResponse(result, headers=captcha_headers(self.csp_policy))
+            headers = captcha_headers(self.csp_policy)
+            status = verify_status(result, engine.rate_window, headers)
+            return JSONResponse(result, status_code=status, headers=headers)
 
         @app.get('/kremle/status')
         async def kremle_status(request: Request):

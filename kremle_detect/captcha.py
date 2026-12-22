@@ -664,6 +664,20 @@ class CaptchaEngine:
                 entry.setdefault('source_kind', 'own')
                 pool.append(entry)
 
+        # questions_images=False: задания с рисунком не попадают в пул вовсе —
+        # ни из банка, ни из extra_questions, ни в режиме only_extra. Фильтр
+        # идёт до подсчёта и выборки, иначе рисунок уйдёт клиенту. Флаг
+        # questions_images=True только разрешает такие задания (и локализует URL).
+        if not self.questions_images:
+            filtered = [q for q in pool if not q.get('images')]
+            if pool and not filtered:
+                raise NoQuestionsError(
+                    'Все задания с рисунками, а questions_images=False: капчу '
+                    'собрать не из чего. Включите questions_images или добавьте '
+                    'задания без рисунков.'
+                )
+            pool = filtered
+
         # Один и тот же вопрос дважды в одной капче — это не проверка, а
         # потерянное время (кеш «Решу ЕГЭ» может содержать повторы).
         pool = _dedupe_questions(pool)

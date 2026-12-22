@@ -205,6 +205,7 @@ README — это вывеска. Вся документация живёт в 
 | [docs/release.md](docs/release.md) | тег, PyPI OIDC, npm trusted publishing и staged |
 | [docs/faq.md](docs/faq.md) | `invalid_token`, 429, «ошибка соединения», воркеры |
 
+Участники проекта — [CONTRIBUTORS.md](CONTRIBUTORS.md).
 Правила приёма изменений — [CONTRIBUTING.md](CONTRIBUTING.md). Полная история
 версий — [CHANGELOG.md](CHANGELOG.md). Политика раскрытия уязвимостей —
 [SECURITY.md](SECURITY.md).

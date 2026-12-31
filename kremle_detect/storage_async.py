@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from functools import partial
 from typing import Any, Optional
 
 from .storage import BaseStorage, _redis_ttl
@@ -38,7 +39,8 @@ async def _run_sync(func, *args, **kwargs):
     """Выполняет синхронную функцию в threadpool (или напрямую, если anyio нет)."""
     if to_thread is None:  # pragma: no cover
         return func(*args, **kwargs)
-    return await to_thread.run_sync(lambda: func(*args, **kwargs))
+    # partial, а не lambda: mypy 2.5+ не выводит тип лямбды в run_sync.
+    return await to_thread.run_sync(partial(func, *args, **kwargs))
 
 
 class AsyncStorageAdapter:

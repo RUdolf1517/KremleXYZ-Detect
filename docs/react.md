@@ -2,8 +2,8 @@
 
 > «Кто сказал, что предохранитель не может быть красивым?»
 
-`kremle-react@2.14.2` — ESM + CJS + `'use client'` + типы, 34 теста. Собран на
-React 19, TypeScript 7 и jsdom 30 (`npm install` — Node ≥ 22). Версия npm-пакета
+`kremle-react@2.15.0` — ESM + CJS + `'use client'` + типы. Собран на
+React 19, TypeScript 7 и jsdom 31 (`npm install` — Node ≥ 22). Версия npm-пакета
 совпадает с версией Python-пакета: один релиз, один тег.
 
 ```bash
